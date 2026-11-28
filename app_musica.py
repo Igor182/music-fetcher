@@ -24,6 +24,9 @@ def exibir_menu():
     print("  [4] Numerar faixas de album (tracklist online / tag interna)")
     print("  [5] Aplicar capa do album nos arquivos (cover.jpg/png)")
     print("  [6] Atualizar repositorio (git pull)")
+    print("  [7] Mesclar pastas de artistas duplicadas na raiz")
+    print("  [8] Substituir / rebaixar musica ou album ja existente no catalogo")
+    print("  [9] Auditar qualidade e possiveis clipes no catalogo")
     print("  [0] Sair")
     print("========================================")
 
@@ -88,8 +91,14 @@ def main():
             executar_script("aplicar_capa.py")
         elif escolha == "6":
             opcao_atualizar_repositorio()
+        elif escolha == "7":
+            executar_script("mesclar_artistas.py")
+        elif escolha == "8":
+            executar_script("substituir_catalogo.py")
+        elif escolha == "9":
+            executar_script("auditar_catalogo.py")
         else:
-            print("Opcao invalida. Escolha um numero de 0 a 6.")
+            print("Opcao invalida. Escolha um numero de 0 a 9.")
 
 
 if __name__ == "__main__":

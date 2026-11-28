@@ -8,7 +8,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-CONFIG_FILE = Path(__file__).parent / "config.json"
+BASE_DIR = Path(__file__).resolve().parent
+CONFIG_FILE = BASE_DIR / "config.json"
+ENV_FILE = BASE_DIR / ".env"
 
 
 def configure_console_encoding():
@@ -21,13 +23,65 @@ def configure_console_encoding():
                 pass
 
 
+def load_dotenv_if_present():
+    if not ENV_FILE.is_file():
+        return
+    try:
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
+    except OSError:
+        pass
+
+
 def load_config() -> dict:
+    load_dotenv_if_present()
     if not CONFIG_FILE.exists():
         print(f"[ERRO] Arquivo de configuração não encontrado: {CONFIG_FILE}")
         sys.exit(1)
 
     with open(CONFIG_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+def build_spotdl_quality_and_auth_args(config: dict) -> list[str]:
+    """Retorna flags de qualidade/fonte oficial e credenciais do Spotify (se configuradas)."""
+    audio_format = config.get("audio_format", "m4a")
+    audio_bitrate = config.get("audio_bitrate", "256k")
+    providers = config.get("audio_providers") or ["youtube-music", "youtube"]
+    only_verified = config.get("only_verified_results", True)
+
+    args = [
+        "--audio",
+        *providers,
+        "--format",
+        audio_format,
+        "--bitrate",
+        audio_bitrate,
+    ]
+    if only_verified:
+        args.append("--only-verified-results")
+
+    client_id = (
+        config.get("spotify_client_id")
+        or os.environ.get("SPOTIPY_CLIENT_ID")
+        or os.environ.get("SPOTIFY_CLIENT_ID")
+    )
+    client_secret = (
+        config.get("spotify_client_secret")
+        or os.environ.get("SPOTIPY_CLIENT_SECRET")
+        or os.environ.get("SPOTIFY_CLIENT_SECRET")
+    )
+    if client_id and client_secret:
+        args.extend(["--client-id", str(client_id), "--client-secret", str(client_secret)])
+
+    return args
 
 
 def resolve_temp_dir(config: dict) -> Path:
@@ -123,20 +177,16 @@ def download_music(query: str, config: dict, spotdl_cmd: list[str]):
 
     output_pattern = str(temp_dir / config["output_template"])
     audio_format = config.get("audio_format", "m4a")
-    audio_bitrate = config.get("audio_bitrate", "256k")
     download_threads = str(config.get("download_threads", 4))
 
-    print(f"\n[1/3] Buscando e baixando: '{query}'...")
+    print(f"\n[1/3] Buscando e baixando (versão oficial / alta qualidade): '{query}'...")
     cmd = [
         *spotdl_cmd,
         "download",
         query,
         "--output",
         output_pattern,
-        "--format",
-        audio_format,
-        "--bitrate",
-        audio_bitrate,
+        *build_spotdl_quality_and_auth_args(config),
         "--threads",
         download_threads,
     ]

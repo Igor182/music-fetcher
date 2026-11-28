@@ -3,6 +3,8 @@
   "temp_dir": null,
   "audio_format": "m4a",
   "audio_bitrate": "256k",
+  "audio_providers": ["youtube-music", "youtube"],
+  "only_verified_results": true,
   "output_template": "{artist}/{year} - {album}/{track-number} - {title}.{output-ext}",
   "download_threads": 4,
   "rclone_transfers": 3,

@@ -79,6 +79,9 @@ Depois de instalar, basta digitar **`app-musica`** de qualquer pasta no terminal
   [4] Numerar faixas de album (tracklist online / tag interna)
   [5] Aplicar capa do album nos arquivos (cover.jpg/png)
   [6] Atualizar repositorio (git pull)
+  [7] Mesclar pastas de artistas duplicadas na raiz
+  [8] Substituir / rebaixar musica ou album ja existente no catalogo
+  [9] Auditar qualidade e possiveis clipes no catalogo
   [0] Sair
 ========================================
 ```
@@ -230,6 +233,9 @@ alias criar-playlist='python ~/projetos/music-fetcher/playlist_gen.py'
 | `arrumar_artista.py` | Organiza músicas soltas de um artista no Drive em pastas de álbuns lendo tags internas (`mutagen`) e reaproveitando pastas existentes. |
 | `numerar_album.py` | Localiza um álbum no Drive, busca a tracklist via `yt-dlp` (ou `--url`/`--lista`) e grava tags internas de faixa (`trkn`/`tracknumber`) mantendo os nomes dos arquivos limpos. |
 | `aplicar_capa.py` | Baixa as faixas de um álbum do Drive em paralelo, embute a imagem de capa da pasta (`APIC`/`covr` via `mutagen`) e sobe os arquivos atualizados. |
+| `mesclar_artistas.py` | Detecta e unifica pastas de artistas duplicadas na raiz do Drive (ex.: `Blink 182` e `blink-182`). |
+| `substituir_catalogo.py` | Substitui/rebaixa uma faixa específica (mantendo caminho e tags) ou um álbum inteiro com versão oficial de estúdio (`.m4a` `256k`). |
+| `auditar_catalogo.py` | Audita bitrate/tamanho, duração atípica e nomes suspeitos de videoclipe/live, gerando `auditoria_catalogo.txt`. |
 | `config.json` | Configurações de remote, áudio, template de pastas e rate-limit do `rclone`. |
 | `requirements.txt` | Dependências Python (`spotdl`, `mutagen`, `yt-dlp`). |
 | `install.sh` | Instalador automático para Arch Linux / Linux (cria `.venv`, instala deps e configura aliases). |

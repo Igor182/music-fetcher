@@ -43,7 +43,9 @@ playlists_m3u/
 .tmp_capa/
 .tmp_organize/
 .tmp_spotdl_replace/
+.tmp_audit/
 lista.txt
+auditoria_catalogo.txt
 
 # Credenciais, tokens e arquivos sensíveis
 .env
