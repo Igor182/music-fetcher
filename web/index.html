@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Music Fetcher Studio</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar / Mobile Bottom Nav -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 18V5l12-2v13"></path>
+            <circle cx="6" cy="18" r="3"></circle>
+            <circle cx="18" cy="16" r="3"></circle>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <strong>Music Fetcher</strong>
+          <span id="sidebar-remote">gdrive:Músicas</span>
+        </div>
+      </div>
+
+      <nav class="nav-menu" aria-label="Navegação principal">
+        <button class="nav-item active" data-tab="catalog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <span>Catálogo &amp; Drive</span>
+        </button>
+        <button class="nav-item" data-tab="playlists">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+          <span>Playlists (.m3u8)</span>
+        </button>
+        <button class="nav-item" data-tab="download">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Baixar Músicas</span>
+        </button>
+        <button class="nav-item" data-tab="maintenance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+          <span>Manutenção &amp; Auditoria</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-status">
+        <div class="status-row">
+          <span class="dot" id="dot-rclone"></span>
+          <span>rclone</span>
+          <span class="dot" id="dot-spotdl"></span>
+          <span>spotdl</span>
+          <span class="dot" id="dot-ffmpeg"></span>
+          <span>ffmpeg</span>
+        </div>
+        <small id="sidebar-cache-age">Cache: carregando...</small>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="workspace">
+      <main class="content">
+        <!-- TAB 1: CATALOGO & DRIVE -->
+        <section class="tab-panel active" id="tab-catalog">
+          <header class="page-header">
+            <div>
+              <h1>Catálogo &amp; Google Drive</h1>
+              <p class="subtitle">Navegue pelos artistas, expanda álbuns e substitua qualquer faixa errada com 1 clique.</p>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-secondary" id="btn-sync-genres">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                <span>Sincronizar Gêneros</span>
+              </button>
+              <button class="btn btn-primary" id="btn-refresh-catalog">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                <span>Atualizar do Drive</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <span class="stat-label">Artistas no Drive</span>
+              <strong class="stat-value" id="stat-artists">—</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Faixas de Áudio</span>
+              <strong class="stat-value" id="stat-tracks">—</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Com Gênero Mapeado</span>
+              <strong class="stat-value" id="stat-genres">—</strong>
+            </div>
+            <div class="stat-card">
+              <span class="stat-label">Última Atualização</span>
+              <strong class="stat-value stat-small" id="stat-updated">Não sincronizado</strong>
+            </div>
+          </div>
+
+          <div class="live-log-panel hidden" id="catalog-job-panel">
+            <div class="live-log-header">
+              <span id="catalog-job-title">Sincronizando...</span>
+              <button class="btn-icon" onclick="closeJobPanel('catalog-job-panel')" title="Ocultar log">&times;</button>
+            </div>
+            <pre class="console-box" id="catalog-job-log"></pre>
+          </div>
+
+          <div class="toolbar">
+            <div class="search-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="catalog-search" placeholder="Filtrar artista ou gênero (ex: blink, punk, metal)..." />
+            </div>
+            <select id="catalog-origin-filter" class="select-input">
+              <option value="todos">Origem: Todos</option>
+              <option value="internacional">Apenas Internacionais</option>
+              <option value="nacional">Apenas Nacionais (BR)</option>
+            </select>
+            <span class="count-pill" id="catalog-visible-count">0 exibidos</span>
+          </div>
+
+          <div id="catalog-empty" class="empty-state hidden">
+            <h3>Catálogo local ainda não carregado</h3>
+            <p>Clique em <strong>Atualizar do Drive</strong> para escanear suas pastas em <code>gdrive:Músicas</code> e criar o cache local rápido.</p>
+          </div>
+
+          <div class="artist-list" id="catalog-artist-list"></div>
+        </section>
+
+        <!-- TAB 2: CRIADOR DE PLAYLISTS (.m3u8) -->
+        <section class="tab-panel" id="tab-playlists">
+          <header class="page-header">
+            <div>
+              <h1>Criador de Playlists (.m3u8)</h1>
+              <p class="subtitle">Filtre por gênero, selecione artistas ou complete playlists já salvas no Google Drive para o Musicolet.</p>
+            </div>
+            <div class="segmented-control">
+              <button class="seg-btn active" data-pl-mode="new">Nova Playlist</button>
+              <button class="seg-btn" data-pl-mode="edit">Editar / Completar Existente</button>
+            </div>
+          </header>
+
+          <!-- Sub-mode A: Nova Playlist -->
+          <div id="pl-mode-new" class="pl-layout">
+            <div class="card pl-selector-card">
+              <div class="card-section">
+                <label class="field-label">Filtro inteligente por gênero (usa <code>artistas_generos.json</code>)</label>
+                <div class="inline-form">
+                  <input type="text" id="pl-genre-input" placeholder="Ex: punk, pop punk, ska, hardcore, nu metal, reggae" />
+                  <select id="pl-origin-select" class="select-input">
+                    <option value="todos">Todos</option>
+                    <option value="internacional">Internacionais</option>
+                    <option value="nacional">Nacionais (BR)</option>
+                  </select>
+                  <button class="btn btn-primary" id="btn-pl-apply-genre">Aplicar Gênero</button>
+                </div>
+                <div class="chip-row" id="pl-top-genre-chips"></div>
+              </div>
+
+              <div class="card-section">
+                <div class="row-between">
+                  <label class="field-label">Selecionar artistas (checkboxes ou colar cola)</label>
+                  <div class="mini-actions">
+                    <button class="btn btn-ghost btn-sm" id="btn-pl-paste-cola">Colar lista de artistas</button>
+                    <button class="btn btn-ghost btn-sm" id="btn-pl-select-visible">Marcar visíveis</button>
+                    <button class="btn btn-ghost btn-sm" id="btn-pl-clear">Limpar</button>
+                  </div>
+                </div>
+                <div class="search-wrap compact">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input type="search" id="pl-artist-search" placeholder="Buscar artista na lista..." />
+                </div>
+                <div class="checkbox-grid" id="pl-artist-checkboxes"></div>
+              </div>
+            </div>
+
+            <div class="card pl-summary-card">
+              <div class="row-between">
+                <h3>Resumo &amp; Geração</h3>
+                <span class="badge badge-accent" id="pl-selected-count">0 artistas</span>
+              </div>
+
+              <div class="cola-box">
+                <div class="row-between">
+                  <span class="field-label">Cola pronta (# ARTISTS)</span>
+                  <button class="btn btn-secondary btn-sm" id="btn-copy-cola">Copiar cola de artistas</button>
+                </div>
+                <textarea id="pl-cola-text" rows="3" readonly placeholder="Selecione artistas para gerar a cola pronta..."></textarea>
+              </div>
+
+              <div class="grid-2">
+                <div>
+                  <label class="field-label">Filtro de ano (opcional)</label>
+                  <input type="text" id="pl-year-input" placeholder="Ex: 1990-1999 ou 2005" />
+                </div>
+                <div>
+                  <label class="field-label">Formato (opcional)</label>
+                  <select id="pl-format-select" class="select-input full-width">
+                    <option value="">Todos os formatos</option>
+                    <option value="m4a">m4a</option>
+                    <option value="mp3">mp3</option>
+                    <option value="flac">flac</option>
+                    <option value="opus">opus</option>
+                  </select>
+                </div>
+              </div>
+
+              <button class="btn btn-secondary full-width" id="btn-pl-preview">Atualizar Preview das Faixas</button>
+
+              <div class="preview-box">
+                <div class="row-between">
+                  <span class="field-label">Preview das faixas incluídas</span>
+                  <strong id="pl-preview-total">0 faixas</strong>
+                </div>
+                <div class="track-preview-list" id="pl-preview-list">
+                  <p class="muted">Selecione artistas para visualizar as faixas.</p>
+                </div>
+              </div>
+
+              <div class="generate-box">
+                <label class="field-label">Nome da playlist (.m3u8)</label>
+                <input type="text" id="pl-name-input" placeholder="Ex: Rock Anos 90" />
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="pl-save-local" />
+                  <span>Salvar também cópia local em <code>playlists_m3u/</code></span>
+                </label>
+                <button class="btn btn-primary full-width btn-lg" id="btn-pl-generate">
+                  Gerar e Salvar no Drive
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-mode B: Editar / Completar Existente -->
+          <div id="pl-mode-edit" class="hidden">
+            <div class="card">
+              <div class="inline-form">
+                <select id="pl-remote-select" class="select-input flex-1">
+                  <option value="">Selecione uma playlist em gdrive:Músicas/Playlists...</option>
+                </select>
+                <button class="btn btn-secondary" id="btn-pl-reload-remote">Recarregar do Drive</button>
+                <button class="btn btn-primary" id="btn-pl-load-existing">Carregar Playlist</button>
+              </div>
+            </div>
+
+            <div id="pl-edit-workspace" class="pl-layout hidden" style="margin-top: 16px;">
+              <div class="card">
+                <div class="row-between">
+                  <h3>Artistas do Drive que ainda NÃO estão na playlist</h3>
+                  <span class="badge badge-warn" id="pl-missing-count">0 faltantes</span>
+                </div>
+                <div class="search-wrap compact" style="margin: 12px 0;">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input type="search" id="pl-missing-search" placeholder="Filtrar artistas faltantes ou gênero..." />
+                </div>
+                <div class="checkbox-grid" id="pl-missing-checkboxes"></div>
+              </div>
+
+              <div class="card pl-summary-card">
+                <h3 id="pl-edit-title">Playlist</h3>
+                <p class="muted" id="pl-edit-stats"></p>
+                <div class="cola-box">
+                  <div class="row-between">
+                    <span class="field-label">Artistas já incluídos</span>
+                    <button class="btn btn-secondary btn-sm" id="btn-copy-existing-cola">Copiar cola</button>
+                  </div>
+                  <textarea id="pl-edit-existing-cola" rows="3" readonly></textarea>
+                </div>
+                <div class="field-label">Novos artistas selecionados para adicionar (<span id="pl-add-count">0</span>):</div>
+                <div class="tag-cloud" id="pl-add-tags"></div>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="pl-edit-save-local" />
+                  <span>Salvar também cópia local em <code>playlists_m3u/</code></span>
+                </label>
+                <button class="btn btn-primary full-width btn-lg" id="btn-pl-complete-save">
+                  Atualizar e Salvar no Drive
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: BAIXAR MUSICAS / ALBUNS -->
+        <section class="tab-panel" id="tab-download">
+          <header class="page-header">
+            <div>
+              <h1>Baixar Músicas &amp; Álbuns</h1>
+              <p class="subtitle">Cole um link do Spotify, YouTube / YouTube Music ou digite o nome para baixar em alta qualidade e enviar automaticamente ao Drive.</p>
+            </div>
+          </header>
+
+          <div class="card download-card">
+            <label class="field-label">Link do Spotify / YouTube / YouTube Music ou termo de busca</label>
+            <input type="text" id="dl-query-input" class="input-lg" placeholder="https://open.spotify.com/album/... ou https://music.youtube.com/watch?v=... ou 'Nirvana Nevermind'" />
+
+            <div class="grid-2" style="margin-top: 14px;">
+              <div>
+                <label class="field-label">Tipo (para buscas por texto)</label>
+                <select id="dl-mode-select" class="select-input full-width">
+                  <option value="auto">Automático (detectar link ou faixa)</option>
+                  <option value="track">Música avulsa</option>
+                  <option value="album">Álbum completo</option>
+                  <option value="playlist">Playlist / Coletânea</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">Motor de download</label>
+                <select id="dl-engine-select" class="select-input full-width">
+                  <option value="auto">Automático (spotdl p/ Spotify, yt-dlp p/ YouTube)</option>
+                  <option value="spotdl">spotdl (YouTube Music verificado + metadados Spotify)</option>
+                  <option value="yt-dlp">yt-dlp (áudio direto 256k + capa)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="margin-top: 16px;">
+              <button class="btn btn-primary btn-lg" id="btn-start-download">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Baixar e Enviar para o Drive</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top: 16px;">
+            <div class="row-between">
+              <h3>Log de Progresso em Tempo Real</h3>
+              <span class="badge" id="dl-status-badge">Aguardando</span>
+            </div>
+            <pre class="console-box console-tall" id="dl-console">Pronto para iniciar um download.</pre>
+          </div>
+        </section>
+
+        <!-- TAB 4: MANUTENCAO & AUDITORIA -->
+        <section class="tab-panel" id="tab-maintenance">
+          <header class="page-header">
+            <div>
+              <h1>Manutenção &amp; Auditoria</h1>
+              <p class="subtitle">Unifique pastas duplicadas na raiz e identifique clipes, versões ao vivo ou faixas de baixa qualidade.</p>
+            </div>
+          </header>
+
+          <!-- Card 1: Mesclar Duplicatas -->
+          <div class="card">
+            <div class="row-between wrap-gap">
+              <div>
+                <h3>Mesclar Pastas de Artistas Duplicadas</h3>
+                <p class="muted">Encontra variações como <code>Blink 182</code> e <code>blink-182</code> e exibe sugestões lado a lado antes de mesclar.</p>
+              </div>
+              <button class="btn btn-primary" id="btn-scan-duplicates">Escanear Duplicatas no Drive</button>
+            </div>
+
+            <div class="live-log-panel hidden" id="dup-job-panel" style="margin-top: 14px;">
+              <div class="live-log-header">
+                <span id="dup-job-title">Analisando duplicatas...</span>
+                <button class="btn-icon" onclick="closeJobPanel('dup-job-panel')">&times;</button>
+              </div>
+              <pre class="console-box" id="dup-job-log"></pre>
+            </div>
+
+            <div id="duplicates-list" class="duplicates-grid" style="margin-top: 16px;"></div>
+          </div>
+
+          <!-- Card 2: Auditoria de Qualidade -->
+          <div class="card" style="margin-top: 18px;">
+            <div class="row-between wrap-gap">
+              <div>
+                <h3>Auditoria de Qualidade &amp; Possíveis Clipes</h3>
+                <p class="muted">Analisa nomes suspeitos (Official Video, Live, Ao Vivo), bitrate baixo e duração atípica.</p>
+              </div>
+              <div class="inline-form">
+                <input type="text" id="audit-artist-input" placeholder="Artista específico (vazio = catálogo todo)" />
+                <label class="checkbox-inline" title="Baixa temporariamente suspeitos para ler duração/bitrate exatos">
+                  <input type="checkbox" id="audit-inspect-tags" />
+                  <span>Ler tags (mutagen)</span>
+                </label>
+                <button class="btn btn-primary" id="btn-run-audit">Executar Auditoria</button>
+              </div>
+            </div>
+
+            <div class="live-log-panel hidden" id="audit-job-panel" style="margin-top: 14px;">
+              <div class="live-log-header">
+                <span id="audit-job-title">Executando auditoria...</span>
+                <button class="btn-icon" onclick="closeJobPanel('audit-job-panel')">&times;</button>
+              </div>
+              <pre class="console-box" id="audit-job-log"></pre>
+            </div>
+
+            <div id="audit-results-area" class="hidden" style="margin-top: 16px;">
+              <div class="toolbar">
+                <div class="filter-pills" id="audit-category-pills">
+                  <button class="pill active" data-audit-cat="all">Todos (<span id="aud-cnt-all">0</span>)</button>
+                  <button class="pill" data-audit-cat="clip_live">Clipe / Live (<span id="aud-cnt-clip">0</span>)</button>
+                  <button class="pill" data-audit-cat="low_bitrate">Bitrate Baixo (<span id="aud-cnt-low">0</span>)</button>
+                  <button class="pill" data-audit-cat="long_duration">Duração Longa (<span id="aud-cnt-long">0</span>)</button>
+                </div>
+                <div class="search-wrap compact">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                  <input type="search" id="audit-table-search" placeholder="Filtrar tabela..." />
+                </div>
+              </div>
+
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Artista</th>
+                      <th>Faixa / Caminho</th>
+                      <th>Tamanho</th>
+                      <th>Alerta</th>
+                      <th class="col-action">Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody id="audit-table-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Footer with LAN URL for Android -->
+      <footer class="app-footer">
+        <div class="footer-left">
+          <span class="footer-label">Acesso na rede local (Android / Wi-Fi):</span>
+          <code id="footer-lan-url">http://127.0.0.1:8000</code>
+          <button class="btn btn-ghost btn-xs" id="btn-copy-lan">Copiar URL</button>
+        </div>
+        <div class="footer-right">
+          <span class="muted">Music Fetcher Studio</span>
+          <button class="btn btn-ghost btn-xs danger-text" id="btn-shutdown-app" title="Encerrar servidor local">Desligar App</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Modal: Substituir Faixa -->
+  <div class="modal-backdrop hidden" id="replace-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Substituir Faixa no Drive</h3>
+          <p class="muted mono-small" id="replace-track-path"></p>
+        </div>
+        <button class="btn-icon" id="btn-close-replace-modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <label class="field-label">Escolha a fonte de substituição</label>
+        <div class="radio-cards">
+          <label class="radio-card">
+            <input type="radio" name="replace-source" value="auto" checked />
+            <div>
+              <strong>Busca automática oficial</strong>
+              <span>Busca a versão de estúdio no YouTube Music via spotdl mantendo tags e capa originais.</span>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="replace-source" value="spotify" />
+            <div>
+              <strong>Link específico do Spotify</strong>
+              <span>Cole o link da faixa correta no Spotify para baixar em 256k.</span>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="replace-source" value="youtube" />
+            <div>
+              <strong>URL direta do YouTube / YouTube Music (yt-dlp)</strong>
+              <span>Baixa o áudio direto do link e preserva as tags internas atuais.</span>
+            </div>
+          </label>
+        </div>
+
+        <div id="replace-spotify-field" class="hidden" style="margin-top: 12px;">
+          <label class="field-label">Link do Spotify</label>
+          <input type="text" id="replace-spotify-url" placeholder="https://open.spotify.com/track/..." />
+        </div>
+
+        <div id="replace-youtube-field" class="hidden" style="margin-top: 12px;">
+          <label class="field-label">URL do YouTube / YouTube Music</label>
+          <input type="text" id="replace-youtube-url" placeholder="https://music.youtube.com/watch?v=..." />
+          <label class="field-label" style="margin-top: 8px;">Link do Spotify para metadados (opcional)</label>
+          <input type="text" id="replace-youtube-spotify-url" placeholder="Deixe vazio para manter as tags atuais do arquivo" />
+        </div>
+
+        <div class="live-log-panel hidden" id="replace-job-panel" style="margin-top: 14px;">
+          <div class="live-log-header">
+            <span id="replace-job-title">Substituindo faixa...</span>
+          </div>
+          <pre class="console-box" id="replace-job-log"></pre>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-cancel-replace">Fechar</button>
+        <button class="btn btn-primary" id="btn-confirm-replace">Substituir no Drive</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Colar Lista de Artistas -->
+  <div class="modal-backdrop hidden" id="cola-modal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>Colar Lista de Artistas</h3>
+        <button class="btn-icon" id="btn-close-cola-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Cole nomes separados por vírgula (inclusive a linha <code># ARTISTS: ...</code>). Variações como <code>Blink 182</code> e <code>blink-182</code> serão agrupadas automaticamente.</p>
+        <textarea id="cola-paste-input" rows="5" placeholder="Blink 182, Nirvana, Pearl Jam, Sublime..."></textarea>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-cancel-cola-modal">Cancelar</button>
+        <button class="btn btn-primary" id="btn-apply-cola-modal">Aplicar Seleção</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

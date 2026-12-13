@@ -65,7 +65,22 @@ flowchart LR
 
 ## Como Usar
 
-### Menu Unificado (`app-musica` / `app_musica.py`)
+### Interface Gráfica Desktop & Web (`iniciar_app.bat` / `desktop_app.py`)
+
+O projeto conta com uma interface gráfica moderna em Dark Mode (FastAPI + HTML/CSS/JS responsivo, sem Node.js) que funciona em paralelo ao CLI e já está pronta para uso também pelo navegador no **Android** na mesma rede Wi-Fi:
+
+- **Windows (1 clique, sem CMD):** dê duplo clique em **`iniciar_app.bat`** ou **`iniciar_app.pyw`** na raiz do projeto.
+- **Linux / Terminal:** `.venv/bin/python desktop_app.py` (escuta em `0.0.0.0:8000`).
+- **Janela nativa opcional:** se `pywebview` estiver instalado (`pip install pywebview`), abre como aplicativo desktop nativo; caso contrário, abre automaticamente no navegador padrão.
+- **Acesso no celular (Android):** consulte o endereço de rede exibido no rodapé da interface (ex.: `http://192.168.x.x:8000`) e abra no navegador do smartphone.
+
+Abas disponíveis na interface gráfica:
+1. **Catálogo & Drive:** lista pesquisável dos artistas (`catalogo_cache.json` + botão *Atualizar do Drive* e *Sincronizar Gêneros*), expansão por álbuns/faixas e substituição de faixas erradas (clipe/ao vivo) com 1 clique.
+2. **Playlists (.m3u8):** filtro por gênero (`artistas_generos.json`), checkboxes, colar/copiar "cola de artistas", preview das faixas e edição de playlists `.m3u8` existentes em `gdrive:Músicas/Playlists/`.
+3. **Baixar Músicas / Álbuns:** campo para Spotify ou YouTube / YouTube Music com log em tempo real na tela.
+4. **Manutenção & Auditoria:** mesclagem visual de pastas duplicadas lado a lado e tabela filtrável de auditoria de qualidade/clipes com botão *Substituir* em cada linha.
+
+### Menu Unificado CLI (`app-musica` / `app_musica.py`)
 
 Depois de instalar, basta digitar **`app-musica`** de qualquer pasta no terminal (Arch Linux ou Windows CMD/PowerShell) para abrir o menu central interativo com todas as ferramentas da suíte:
 
@@ -74,7 +89,7 @@ Depois de instalar, basta digitar **`app-musica`** de qualquer pasta no terminal
              APP-MUSICA CLI
 ========================================
   [1] Baixar musicas / albuns / playlists (Spotify)
-  [2] Criar / gerar playlist
+  [2] Criar / gerar / editar playlist (.m3u8)
   [3] Arrumar pasta de artista (agrupar faixas soltas)
   [4] Numerar faixas de album (tracklist online / tag interna)
   [5] Aplicar capa do album nos arquivos (cover.jpg/png)
@@ -100,26 +115,35 @@ Digite o nome da música, álbum, playlist ou cole um link do Spotify/YouTube. O
 
 ---
 
-### 2. Gerar playlists interativas na nuvem (`criar-playlist` / `playlist_gen.py`)
+### 2. Gerar e editar playlists interativas na nuvem (`criar-playlist` / `playlist_gen.py`)
 
 ```bash
 criar-playlist
 ```
 
-O `playlist_gen.py` consulta toda a biblioteca diretamente no Google Drive via `rclone lsf gdrive:Músicas -R --files-only` (**sem baixar nenhum arquivo de áudio localmente**) e solicita interativamente:
+O `playlist_gen.py` escaneia automaticamente o catálogo real no Google Drive (`rclone lsd gdrive:Músicas`, ignorando pastas de sistema como `Playlists`, `Geral`, `Samsung`, `PES 2009`, `GH3`, `SK8`, `K-Rose`, `Kdst`, `Radio X`) e oferece três modos:
 
-1. **Nome da playlist** (ex: `Rock Anos 90` -> gera `Rock Anos 90.m3u`).
-2. **Filtros opcionais** *(deixe em branco e aperte Enter para ignorar qualquer filtro)*:
-   - **Intervalo de anos ou ano específico**: ex. `1990-1999` ou `2005`, extraído via regex da pasta do álbum — reconhece tanto `Ano - Álbum` (ex: `1991 - Nevermind`) quanto `Artista - Álbum (Ano)` (ex: `Nirvana - Nevermind (1991)`).
-   - **Múltiplos artistas separados por vírgula**: ex. `Nirvana, Pearl Jam, Radiohead` (busca parcial *case-insensitive* na pasta do artista).
-   - **Formato de áudio específico**: `flac`, `m4a`, `mp3`, `ogg` ou `opus` (ou todos os formatos se deixado em branco).
+1. **Criar nova playlist (seleção manual)**:
+   - Lista todos os artistas do Drive em ordem alfabética (numerados de `1` a `N`, em 3 ou 4 colunas alinhadas, com contagem rápida de faixas caso conclua em até 3s).
+   - **Seleção flexível**:
+     - **Modo A (Por números / intervalos)**: ex. `1, 5, 10-18, 42` ou `todos`.
+     - **Modo B (Por nomes / lista colada)**: cola uma lista separada por vírgula com matching flexível (*case-insensitive* e sem pontuação, agrupando variações como `Blink 182` e `blink-182`).
+   - **Filtros extras opcionais** (intervalo de anos ou formato específico).
+   - Exibe um **resumo completo** antes de salvar, incluindo a **cola pronta** com os nomes exatos das pastas (também gravada no cabeçalho `# ARTISTS: ...` do arquivo `.m3u8`).
+2. **Buscar artistas do Drive por gênero (seleção inteligente)**:
+   - Mantém um cache local (`artistas_generos.json` na raiz do projeto) preenchido automaticamente via API pública gratuita do **MusicBrainz** (com fallback no **Deezer**) apenas para artistas novos.
+   - Permite informar múltiplos gêneros separados por vírgula (ex.: `punk, pop punk, ska, hardcore, nu metal, reggae, alternative`) e filtrar por origem (**todos**, **apenas internacionais** ou **apenas nacionais/BR**).
+   - Exibe a lista numerada dos artistas encontrados, total de pastas e a "cola" pronta, permitindo ajustes rápidos antes de gerar (`-12, -45` para remover, `+88` para adicionar do catálogo geral, `lista` para consultar todos os artistas do Drive).
+3. **Editar / completar playlist existente do Drive**:
+   - Lista as playlists já salvas em `gdrive:Músicas/Playlists/`, identifica os artistas já incluídos, exibe apenas os artistas do Drive que ainda **não** estão na playlist e permite adicionar os faltantes digitando seus números.
 
-#### Como funcionam os caminhos relativos (`../`) no `.m3u`
+#### Como funcionam os caminhos relativos (`../`) no `.m3u8`
 
-As playlists geradas são enviadas para `gdrive:Músicas/Playlists/` com cabeçalho `#EXTM3U`, quebras de linha LF (`\n`) e caminhos relativos partindo da subpasta `Playlists/`:
+As playlists geradas são enviadas para `gdrive:Músicas/Playlists/<Nome>.m3u8` em **UTF-8** com cabeçalho `#EXTM3U`, metadado `# ARTISTS: ...`, quebras de linha LF (`\n`) e caminhos relativos partindo da subpasta `Playlists/` (com opção de salvar cópia local em `playlists_m3u/`):
 
-```m3u
+```m3u8
 #EXTM3U
+# ARTISTS: Nirvana, Pearl Jam
 ../Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a
 ../Pearl Jam/1991 - Ten/03 - Alive.m4a
 ```
@@ -131,10 +155,10 @@ Quando o **FolderSync** sincroniza `/Músicas` para `/storage/emulated/0/Music/`
 ├── Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a
 ├── Pearl Jam/1991 - Ten/03 - Alive.m4a
 └── Playlists/
-    └── Rock Anos 90.m3u   (usa ../ para voltar a /Music/)
+    └── Rock Anos 90.m3u8  (usa ../ para voltar a /Music/)
 ```
 
-Assim, o **Musicolet** importa os arquivos `.m3u` automaticamente sem depender de caminhos absolutos do dispositivo.
+Assim, o **Musicolet** importa os arquivos `.m3u8` automaticamente com acentuação perfeita (UTF-8) e sem depender de caminhos absolutos do dispositivo.
 
 ---
 
@@ -227,9 +251,15 @@ alias criar-playlist='python ~/projetos/music-fetcher/playlist_gen.py'
 
 | Arquivo | Função |
 | --- | --- |
+| `desktop_app.py` | Launcher Desktop (`pywebview` com fallback automático para o navegador) servindo o backend em `0.0.0.0:8000`. |
+| `web_server.py` | API FastAPI que serve a interface web responsiva e executa tarefas em background com log em tempo real. |
+| `iniciar_app.bat` / `iniciar_app.pyw` | Atalhos Windows para abrir a interface gráfica diretamente usando `.venv` sem janela de CMD. |
+| `core/` | Motor reutilizável (catálogo, playlists, download/substituição, manutenção/auditoria e jobs) compartilhado entre CLI e GUI. |
+| `web/` | Frontend Dark Mode responsivo (`index.html`, `styles.css`, `app.js`) sem build/Node.js, compatível com Desktop e Android. |
 | `app_musica.py` | Menu CLI unificado (`app-musica`) que integra todas as funcionalidades da suíte. |
 | `main.py` | CLI interativa de download (`spotdl`) e envio automático para o Drive (`rclone move`). |
-| `playlist_gen.py` | CLI interativa geradora de playlists `.m3u` direto da nuvem (`rclone lsf`). |
+| `playlist_gen.py` | CLI interativa geradora/editora de playlists `.m3u8` direto da nuvem (seleção manual, por gênero e completar existentes). |
+| `genre_lookup.py` | Consulta e cache local (`artistas_generos.json`) de gêneros/tags e origem dos artistas via MusicBrainz e Deezer. |
 | `arrumar_artista.py` | Organiza músicas soltas de um artista no Drive em pastas de álbuns lendo tags internas (`mutagen`) e reaproveitando pastas existentes. |
 | `numerar_album.py` | Localiza um álbum no Drive, busca a tracklist via `yt-dlp` (ou `--url`/`--lista`) e grava tags internas de faixa (`trkn`/`tracknumber`) mantendo os nomes dos arquivos limpos. |
 | `aplicar_capa.py` | Baixa as faixas de um álbum do Drive em paralelo, embute a imagem de capa da pasta (`APIC`/`covr` via `mutagen`) e sobe os arquivos atualizados. |

@@ -9,6 +9,11 @@ from mutagen import File as MutagenFile
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError
 from mutagen.mp4 import MP4, MP4Cover
 
+from core.downloader import (
+    aplicar_metadados_fallback,
+    extrair_metadados_originais,
+    resolve_ytdlp_command as resolver_ytdlp,
+)
 from main import (
     BASE_DIR,
     build_spotdl_quality_and_auth_args,
@@ -40,129 +45,6 @@ def rclone_lsf(caminho: str, extra: list[str]) -> list[str]:
         print("Erro rclone:", res.stderr)
         sys.exit(1)
     return [l.strip().rstrip("/") for l in res.stdout.splitlines() if l.strip()]
-
-
-def resolver_ytdlp() -> str:
-    ytdlp_win = BASE_DIR / ".venv" / "Scripts" / "yt-dlp.exe"
-    ytdlp_unix = BASE_DIR / ".venv" / "bin" / "yt-dlp"
-    if ytdlp_win.exists():
-        return str(ytdlp_win)
-    if ytdlp_unix.exists():
-        return str(ytdlp_unix)
-    return "yt-dlp"
-
-
-def extrair_metadados_originais(caminho_local: Path, caminho_relativo: str) -> dict:
-    partes = [p for p in caminho_relativo.replace("\\", "/").split("/") if p]
-    artista_path = partes[0] if len(partes) >= 1 else ""
-    album_raw = partes[1] if len(partes) >= 3 else ""
-    m_ano_pasta = re.match(r"^((?:19|20)\d{2})\s*-\s*(.+)$", album_raw)
-    ano_path = m_ano_pasta.group(1) if m_ano_pasta else ""
-    album_path = m_ano_pasta.group(2).strip() if m_ano_pasta else album_raw
-
-    stem = Path(partes[-1]).stem if partes else caminho_local.stem
-    m_faixa = re.match(r"^(\d{1,3})\s*[-._)]\s*(.+)$", stem)
-    faixa_path = int(m_faixa.group(1)) if m_faixa else None
-    titulo_path = m_faixa.group(2).strip() if m_faixa else stem
-
-    meta = {
-        "artist": artista_path,
-        "album": album_path,
-        "year": ano_path,
-        "track": faixa_path,
-        "title": titulo_path,
-        "cover_bytes": None,
-        "cover_is_png": False,
-    }
-
-    if not caminho_local.is_file():
-        return meta
-
-    try:
-        audio_easy = MutagenFile(caminho_local, easy=True)
-        if audio_easy:
-            meta["artist"] = (audio_easy.get("artist") or [meta["artist"]])[0].strip() or meta["artist"]
-            meta["album"] = (audio_easy.get("album") or [meta["album"]])[0].strip() or meta["album"]
-            meta["title"] = (audio_easy.get("title") or [meta["title"]])[0].strip() or meta["title"]
-            data = (audio_easy.get("date") or audio_easy.get("originaldate") or [meta["year"]])[0]
-            m_ano = re.search(r"(19|20)\d{2}", str(data))
-            if m_ano:
-                meta["year"] = m_ano.group(0)
-            tr_raw = (audio_easy.get("tracknumber") or [""])[0]
-            m_tr = re.search(r"\d+", str(tr_raw))
-            if m_tr:
-                meta["track"] = int(m_tr.group(0))
-    except Exception:
-        pass
-
-    try:
-        ext = caminho_local.suffix.lower()
-        if ext == ".m4a":
-            m4a = MP4(caminho_local)
-            covr = m4a.tags.get("covr") if m4a.tags else None
-            if covr:
-                capa = covr[0]
-                meta["cover_bytes"] = bytes(capa)
-                meta["cover_is_png"] = getattr(capa, "imageformat", None) == MP4Cover.FORMAT_PNG
-        elif ext == ".mp3":
-            id3 = ID3(caminho_local)
-            apics = id3.getall("APIC")
-            if apics:
-                meta["cover_bytes"] = bytes(apics[0].data)
-                meta["cover_is_png"] = "png" in (apics[0].mime or "").lower()
-    except Exception:
-        pass
-
-    return meta
-
-
-def aplicar_metadados_fallback(caminho_novo: Path, meta_orig: dict):
-    try:
-        audio_easy = MutagenFile(caminho_novo, easy=True)
-        if audio_easy is not None:
-            if not audio_easy.get("artist") and meta_orig.get("artist"):
-                audio_easy["artist"] = [meta_orig["artist"]]
-            if not audio_easy.get("album") and meta_orig.get("album"):
-                audio_easy["album"] = [meta_orig["album"]]
-            if not audio_easy.get("title") and meta_orig.get("title"):
-                audio_easy["title"] = [meta_orig["title"]]
-            if not audio_easy.get("tracknumber") and meta_orig.get("track"):
-                audio_easy["tracknumber"] = [str(meta_orig["track"])]
-            if not audio_easy.get("date") and meta_orig.get("year"):
-                audio_easy["date"] = [str(meta_orig["year"])]
-            audio_easy.save()
-    except Exception:
-        pass
-
-    if not meta_orig.get("cover_bytes"):
-        return
-
-    try:
-        ext = caminho_novo.suffix.lower()
-        if ext == ".m4a":
-            m4a = MP4(caminho_novo)
-            if not (m4a.tags and m4a.tags.get("covr")):
-                fmt = MP4Cover.FORMAT_PNG if meta_orig.get("cover_is_png") else MP4Cover.FORMAT_JPEG
-                m4a["covr"] = [MP4Cover(meta_orig["cover_bytes"], imageformat=fmt)]
-                m4a.save()
-        elif ext == ".mp3":
-            try:
-                tags = ID3(caminho_novo)
-            except ID3NoHeaderError:
-                tags = ID3()
-            if not tags.getall("APIC"):
-                tags.add(
-                    APIC(
-                        encoding=3,
-                        mime="image/png" if meta_orig.get("cover_is_png") else "image/jpeg",
-                        type=3,
-                        desc="Cover",
-                        data=meta_orig["cover_bytes"],
-                    )
-                )
-                tags.save(caminho_novo, v2_version=3)
-    except Exception:
-        pass
 
 
 def substituir_faixa(config: dict, spotdl_cmd: list[str], remote: str):

@@ -2,3 +2,7 @@
 spotdl>=4.6.0
 mutagen>=1.47.0
 yt-dlp>=2024.1.0
+fastapi>=0.110.0
+uvicorn>=0.29.0
+# Opcional para abrir em janela desktop nativa (sem ele, abre automaticamente no navegador padrão):
+# pywebview>=5.0

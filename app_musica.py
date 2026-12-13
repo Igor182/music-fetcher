@@ -19,7 +19,7 @@ def exibir_menu():
     print("             APP-MUSICA CLI")
     print("========================================")
     print("  [1] Baixar musicas / albuns / playlists (Spotify)")
-    print("  [2] Criar / gerar playlist")
+    print("  [2] Criar / gerar / editar playlist (.m3u8)")
     print("  [3] Arrumar pasta de artista (agrupar faixas soltas)")
     print("  [4] Numerar faixas de album (tracklist online / tag interna)")
     print("  [5] Aplicar capa do album nos arquivos (cover.jpg/png)")

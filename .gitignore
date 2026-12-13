@@ -12,6 +12,7 @@ __pycache__/
 .Python
 build/
 dist/
+*.spec
 .pytest_cache/
 
 # Arquivos de áudio e mídia (biblioteca musical / downloads temporários)
@@ -46,6 +47,8 @@ playlists_m3u/
 .tmp_audit/
 lista.txt
 auditoria_catalogo.txt
+artistas_generos.json
+catalogo_cache.json
 
 # Credenciais, tokens e arquivos sensíveis
 .env
