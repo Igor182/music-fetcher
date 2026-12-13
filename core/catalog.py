@@ -58,8 +58,9 @@ RCLONE_LSD_TIMEOUT_SECONDS = 30.0
 RCLONE_IO_TIMEOUT_SECONDS = 180.0
 
 LSD_LINE_RE = re.compile(
-    r"^\s*-?\d+\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+-?\d+\s+(.+?)\s*$"
+    r"^\s*-?\d+\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+-?\d+\s+(.+?)\s*$"
 )
+SUBPROCESS_NO_WINDOW_FLAGS = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
 class RcloneError(Exception):
@@ -206,6 +207,7 @@ def run_rclone(
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
+            creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
         )
     except FileNotFoundError as exc:
         raise RcloneError("Executavel 'rclone' nao encontrado no PATH.") from exc
@@ -223,25 +225,36 @@ def run_rclone(
     return res.stdout
 
 
-def parse_rclone_lsd_output(
+def parse_rclone_lsd_with_modtimes(
     stdout: str,
     ignored: frozenset[str] = DEFAULT_IGNORED_FOLDERS,
-) -> list[str]:
+) -> tuple[list[str], dict[str, str]]:
     seen: set[str] = set()
     artists: list[str] = []
+    modtimes: dict[str, str] = {}
 
     for line in stdout.splitlines():
         match = LSD_LINE_RE.match(line)
         if not match:
             continue
-        folder = match.group(1).strip().rstrip("/")
+        modtime = match.group(1).strip()
+        folder = match.group(2).strip().rstrip("/")
         if not folder or is_ignored_folder(folder, ignored):
             continue
         if folder not in seen:
             seen.add(folder)
             artists.append(folder)
+            modtimes[folder] = modtime
 
     artists.sort(key=sort_key_alpha)
+    return artists, modtimes
+
+
+def parse_rclone_lsd_output(
+    stdout: str,
+    ignored: frozenset[str] = DEFAULT_IGNORED_FOLDERS,
+) -> list[str]:
+    artists, _ = parse_rclone_lsd_with_modtimes(stdout, ignored)
     return artists
 
 
@@ -271,16 +284,24 @@ def group_audio_files_by_artist(
     return grouped
 
 
-def list_drive_artists(
+def list_drive_artists_with_modtimes(
     remote: str,
     ignored: frozenset[str] = DEFAULT_IGNORED_FOLDERS,
-) -> list[str]:
+) -> tuple[list[str], dict[str, str]]:
     stdout = run_rclone(
         ["lsd", remote],
         action=f"listar pastas em '{remote}'",
         timeout=RCLONE_LSD_TIMEOUT_SECONDS,
     )
-    return parse_rclone_lsd_output(stdout, ignored)
+    return parse_rclone_lsd_with_modtimes(stdout, ignored)
+
+
+def list_drive_artists(
+    remote: str,
+    ignored: frozenset[str] = DEFAULT_IGNORED_FOLDERS,
+) -> list[str]:
+    artists, _ = list_drive_artists_with_modtimes(remote, ignored)
+    return artists
 
 
 def try_fast_scan_audio_files(
@@ -296,6 +317,7 @@ def try_fast_scan_audio_files(
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
+            creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
         )
     except (subprocess.TimeoutExpired, OSError):
         return None, None
@@ -416,6 +438,64 @@ def save_catalog_cache(data: dict, cache_path: Path = CATALOG_CACHE_FILE) -> Non
     os.replace(tmp_path, cache_path)
 
 
+def record_last_download(
+    artists: list[str],
+    files: list[str],
+    query: str = "",
+    cache_path: Path = CATALOG_CACHE_FILE,
+) -> None:
+    """Registra os artistas do último download em catalogo_cache.json e atualiza o cache se existir."""
+    clean_artists = sorted({a.strip() for a in artists if a.strip()}, key=sort_key_alpha)
+    if not clean_artists:
+        return
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    cache = load_catalog_cache(cache_path) or {
+        "remote": load_remote(),
+        "updated_at": now_str,
+        "artists": [],
+        "counts": {},
+        "tracks_by_artist": {},
+        "total_artists": 0,
+        "total_tracks": 0,
+    }
+
+    tracks_by_artist = cache.setdefault("tracks_by_artist", {})
+    counts = cache.setdefault("counts", {})
+    artists_set = set(cache.get("artists") or [])
+    modtimes = cache.setdefault("artist_modtimes", {})
+
+    for rel in files:
+        norm_rel = rel.strip().replace("\\", "/").lstrip("/")
+        if "/" not in norm_rel:
+            continue
+        art = norm_rel.split("/", 1)[0]
+        artists_set.add(art)
+        existing = tracks_by_artist.setdefault(art, [])
+        if norm_rel not in existing:
+            existing.append(norm_rel)
+            existing.sort(key=lambda p: p.casefold())
+        counts[art] = len(existing)
+        modtimes[art] = now_str
+
+    for art in clean_artists:
+        artists_set.add(art)
+        modtimes[art] = now_str
+
+    sorted_artists = sorted(artists_set, key=sort_key_alpha)
+    cache["artists"] = sorted_artists
+    cache["total_artists"] = len(sorted_artists)
+    cache["total_tracks"] = sum(int(counts.get(a, 0)) for a in sorted_artists)
+    cache["last_download"] = {
+        "artists": clean_artists,
+        "files": list(files),
+        "query": query.strip(),
+        "count": len(files),
+        "at": now_str,
+    }
+    save_catalog_cache(cache, cache_path)
+
+
 def refresh_full_catalog(
     remote: str,
     ignored: frozenset[str] = DEFAULT_IGNORED_FOLDERS,
@@ -426,10 +506,11 @@ def refresh_full_catalog(
     """Atualiza lista completa de artistas e faixas direto do Drive e persiste em cache local."""
     cfg = config if config is not None else load_config()
     retries = str(cfg.get("rclone_retries", 5))
+    prev_cache = load_catalog_cache(cache_path)
 
     if log_cb:
         log_cb(f"Listando pastas de artistas em '{remote}' via rclone lsd...")
-    artists = list_drive_artists(remote, ignored)
+    artists, modtimes = list_drive_artists_with_modtimes(remote, ignored)
     if log_cb:
         log_cb(f"[OK] {len(artists)} artista(s) encontrado(s). Mapeando todas as faixas...")
 
@@ -445,12 +526,25 @@ def refresh_full_catalog(
     counts = {artist: len(tracks_by_artist.get(artist, [])) for artist in artists}
     total_tracks = sum(counts.values())
 
+    recent_added: list[str] = []
+    if prev_cache:
+        prev_artists = set(prev_cache.get("artists") or [])
+        prev_counts = prev_cache.get("counts") or {}
+        for art in artists:
+            if art not in prev_artists or counts.get(art, 0) > int(prev_counts.get(art, 0)):
+                recent_added.append(art)
+        if not recent_added:
+            recent_added = list(prev_cache.get("recent_added_artists") or [])
+
     payload = {
         "remote": remote,
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "artists": artists,
         "counts": counts,
         "tracks_by_artist": tracks_by_artist,
+        "artist_modtimes": modtimes,
+        "recent_added_artists": recent_added,
+        "last_download": (prev_cache or {}).get("last_download"),
         "total_artists": len(artists),
         "total_tracks": total_tracks,
     }

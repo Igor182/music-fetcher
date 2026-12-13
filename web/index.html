@@ -249,9 +249,13 @@
                   <h3>Artistas do Drive que ainda NÃO estão na playlist</h3>
                   <span class="badge badge-warn" id="pl-missing-count">0 faltantes</span>
                 </div>
-                <div class="search-wrap compact" style="margin: 12px 0;">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                  <input type="search" id="pl-missing-search" placeholder="Filtrar artistas faltantes ou gênero..." />
+                <div class="inline-form" style="margin: 12px 0;">
+                  <div class="search-wrap compact">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="search" id="pl-missing-search" placeholder="Filtrar artistas faltantes ou gênero..." />
+                  </div>
+                  <button class="btn btn-secondary btn-sm" id="btn-pl-edit-paste-cola">Colar lista de artistas</button>
+                  <button class="btn btn-secondary btn-sm" id="btn-pl-edit-mark-recent" title="Marca artistas do último download ou pastas mais recentes do Drive que ainda não estão na playlist">Marcar Recentes (Último Download)</button>
                 </div>
                 <div class="checkbox-grid" id="pl-missing-checkboxes"></div>
               </div>

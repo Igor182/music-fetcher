@@ -104,6 +104,7 @@ class FilterGenresRequest(BaseModel):
 
 class MatchNamesRequest(BaseModel):
     names: str = ""
+    candidates: list[str] | None = None
 
 
 class PlaylistPreviewRequest(BaseModel):
@@ -402,14 +403,85 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
 
     @app.post("/api/playlists/match-names")
     def api_match_names(req: MatchNamesRequest):
-        cache = load_catalog_cache(CATALOG_CACHE_FILE)
-        artists = (cache or {}).get("artists") or []
+        if req.candidates is not None:
+            artists = list(req.candidates)
+        else:
+            cache = load_catalog_cache(CATALOG_CACHE_FILE)
+            artists = (cache or {}).get("artists") or []
         selected, notes, unmatched = match_artists_by_names(req.names, artists)
         return {
             "selected": selected,
             "notes": [{"term": t, "matched": m} for t, m in notes],
             "unmatched": unmatched,
             "cola": format_artists_cola(selected),
+        }
+
+    @app.get("/api/playlists/recent-artists")
+    def api_recent_artists(limit: int = Query(default=15, ge=1, le=100)):
+        # 1. Verifica ultimo download concluido na sessao atual (JobManager)
+        for j in job_manager.list_jobs():
+            if j.get("kind") == "download" and j.get("status") == "done":
+                full = job_manager.get_job(j["id"])
+                res = (full or {}).get("result") or {}
+                dl_artists = res.get("artists") or []
+                if not dl_artists and res.get("files"):
+                    dl_artists = sorted(
+                        {f.split("/", 1)[0] for f in res["files"] if "/" in str(f)},
+                        key=sort_key_alpha,
+                    )
+                if dl_artists:
+                    return {
+                        "source": "ultimo_download_sessao",
+                        "source_label": "Último download (sessão atual)",
+                        "artists": dl_artists,
+                        "at": None,
+                    }
+
+        cache = load_catalog_cache(CATALOG_CACHE_FILE) or {}
+
+        # 2. Verifica ultimo download persistido no catalogo_cache.json
+        last_dl = cache.get("last_download")
+        if isinstance(last_dl, dict) and last_dl.get("artists"):
+            at_str = last_dl.get("at") or ""
+            label = f"Último download ({at_str})" if at_str else "Último download"
+            return {
+                "source": "ultimo_download",
+                "source_label": label,
+                "artists": list(last_dl["artists"]),
+                "query": last_dl.get("query") or "",
+                "at": at_str,
+            }
+
+        # 3. Artistas recem-adicionados/atualizados na ultima atualizacao do Drive
+        recent_added = cache.get("recent_added_artists")
+        if isinstance(recent_added, list) and recent_added:
+            return {
+                "source": "atualizacao_catalogo",
+                "source_label": "Novos artistas da última atualização do Drive",
+                "artists": list(recent_added),
+                "at": cache.get("updated_at"),
+            }
+
+        # 4. Pastas mais recentemente modificadas no Drive (modtime do rclone lsd)
+        modtimes = cache.get("artist_modtimes")
+        if isinstance(modtimes, dict) and modtimes:
+            ordered = sorted(
+                modtimes.items(),
+                key=lambda kv: str(kv[1]),
+                reverse=True,
+            )[:limit]
+            return {
+                "source": "pastas_recentes",
+                "source_label": f"Top {len(ordered)} pastas mais recentes no Drive",
+                "artists": [art for art, _ in ordered],
+                "at": cache.get("updated_at"),
+            }
+
+        return {
+            "source": "none",
+            "source_label": "Nenhum histórico recente encontrado",
+            "artists": [],
+            "at": cache.get("updated_at"),
         }
 
     @app.post("/api/playlists/preview")

@@ -8,6 +8,7 @@ from core.catalog import (
     AUDIO_EXTENSIONS,
     LOCAL_OUTPUT_DIR,
     RCLONE_LSD_TIMEOUT_SECONDS,
+    SUBPROCESS_NO_WINDOW_FLAGS,
     RcloneError,
     format_rclone_error,
     normalize_artist_key,
@@ -306,6 +307,7 @@ def list_remote_playlists(remote: str) -> list[str]:
             encoding="utf-8",
             errors="replace",
             timeout=RCLONE_LSD_TIMEOUT_SECONDS,
+            creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
         )
     except subprocess.TimeoutExpired as exc:
         raise RcloneError(

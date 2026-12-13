@@ -204,6 +204,59 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertEqual(comp["total_tracks"], 2)
         self.assertTrue(saved_capture["content"].startswith("#EXTM3U\n# ARTISTS: Blink-182, Nirvana\n"))
 
+    def test_match_names_with_candidates_and_recent_artists(self):
+        from core.catalog import SUBPROCESS_NO_WINDOW_FLAGS, record_last_download
+        import subprocess
+        import sys
+
+        if sys.platform == "win32":
+            self.assertEqual(SUBPROCESS_NO_WINDOW_FLAGS, subprocess.CREATE_NO_WINDOW)
+
+        # Match pasted list (comma + newline, case-insensitive) restricted to missing candidates
+        api_match = _find_route_endpoint(self.app, "/api/playlists/match-names", "POST")
+        res = api_match(
+            ws.MatchNamesRequest(
+                names="blink 182\nCHARLIE BROWN JR., Desconhecido",
+                candidates=["Blink-182", "Charlie Brown Jr."],
+            )
+        )
+        self.assertEqual(res["selected"], ["Blink-182", "Charlie Brown Jr."])
+        self.assertEqual(res["unmatched"], ["Desconhecido"])
+
+        # Record a last download and verify /api/playlists/recent-artists returns it
+        record_last_download(
+            ["Foo Fighters", "Sublime"],
+            [
+                "Foo Fighters/1997 - TCATS/01 - Everlong.m4a",
+                "Sublime/1996 - Sublime/01 - Santeria.m4a",
+            ],
+            query="https://open.spotify.com/album/xyz",
+            cache_path=self.catalog_cache,
+        )
+        api_recent = _find_route_endpoint(self.app, "/api/playlists/recent-artists", "GET")
+        recent = api_recent(limit=15)
+        self.assertEqual(recent["source"], "ultimo_download")
+        self.assertEqual(recent["artists"], ["Foo Fighters", "Sublime"])
+
+    def test_global_silent_popen_patch_and_iniciar_app_safety(self):
+        import subprocess
+        import sys
+        import desktop_app  # noqa: F401
+        from core.downloader import _build_silent_env
+
+        if sys.platform == "win32":
+            self.assertTrue(getattr(subprocess.Popen, "_music_fetcher_silent", False))
+            env = _build_silent_env({})
+            self.assertIn("_win_silent", env.get("PYTHONPATH", ""))
+
+        iniciar_code_lines = [
+            line for line in Path(ws.BASE_DIR / "iniciar_app.pyw").read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+        iniciar_code = "\n".join(iniciar_code_lines)
+        self.assertNotIn("os.system", iniciar_code)
+        self.assertNotIn("python.exe", iniciar_code)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@ const state = {
   existingPlaylistFilename: null,
   existingMissingArtists: [],
   selectedMissingToAdd: new Set(),
+  colaModalTarget: "new",
   auditItems: [],
   auditCategory: "all",
   replaceTargetPath: null,
@@ -552,11 +553,23 @@ document.getElementById("btn-pl-generate").addEventListener("click", async () =>
   }
 });
 
-// Paste Cola Modal
-document.getElementById("btn-pl-paste-cola").addEventListener("click", () => {
+// Paste Cola Modal (compartilhado entre Nova Playlist e Editar Existente)
+function openColaModal(target) {
+  state.colaModalTarget = target;
   document.getElementById("cola-paste-input").value = "";
   document.getElementById("cola-modal").classList.remove("hidden");
+  setTimeout(() => document.getElementById("cola-paste-input").focus(), 40);
+}
+
+document.getElementById("btn-pl-paste-cola").addEventListener("click", () => openColaModal("new"));
+document.getElementById("btn-pl-edit-paste-cola").addEventListener("click", () => {
+  if (!state.existingMissingArtists.length) {
+    showToast("Carregue uma playlist com artistas faltantes primeiro.", "warn");
+    return;
+  }
+  openColaModal("edit");
 });
+
 ["btn-close-cola-modal", "btn-cancel-cola-modal"].forEach((id) =>
   document.getElementById(id).addEventListener("click", () => {
     document.getElementById("cola-modal").classList.add("hidden");
@@ -566,21 +579,89 @@ document.getElementById("btn-apply-cola-modal").addEventListener("click", async 
   const names = document.getElementById("cola-paste-input").value.trim();
   if (!names) return;
   try {
+    const isEdit = state.colaModalTarget === "edit";
+    const payload = isEdit
+      ? { names, candidates: state.existingMissingArtists.map((a) => a.name) }
+      : { names };
     const res = await apiFetch("/api/playlists/match-names", {
       method: "POST",
-      body: JSON.stringify({ names }),
+      body: JSON.stringify(payload),
     });
-    res.selected.forEach((a) => state.selectedPlaylistArtists.add(a));
+
     document.getElementById("cola-modal").classList.add("hidden");
-    renderPlaylistArtistCheckboxes();
-    await refreshPlaylistPreview();
-    if (res.unmatched.length) {
-      showToast(`${res.selected.length} encontrados. Não achados: ${res.unmatched.join(", ")}`, "warn");
+
+    if (isEdit) {
+      res.selected.forEach((a) => state.selectedMissingToAdd.add(a));
+      renderMissingArtistsCheckboxes();
+      renderMissingAddTags();
+      if (res.unmatched.length) {
+        showToast(
+          `${res.selected.length} faltante(s) marcados. Não encontrados entre faltantes: ${res.unmatched.join(", ")}`,
+          "warn"
+        );
+      } else {
+        showToast(`${res.selected.length} artista(s) faltantes marcados da lista colada!`);
+      }
     } else {
-      showToast(`${res.selected.length} artista(s) adicionados da cola!`);
+      res.selected.forEach((a) => state.selectedPlaylistArtists.add(a));
+      renderPlaylistArtistCheckboxes();
+      await refreshPlaylistPreview();
+      if (res.unmatched.length) {
+        showToast(`${res.selected.length} encontrados. Não achados: ${res.unmatched.join(", ")}`, "warn");
+      } else {
+        showToast(`${res.selected.length} artista(s) adicionados da cola!`);
+      }
     }
   } catch (err) {
     showToast(err.message, "error");
+  }
+});
+
+// Marcar Recentes (Ultimo Download / Pastas Recentes) na aba Editar Existente
+document.getElementById("btn-pl-edit-mark-recent").addEventListener("click", async () => {
+  if (!state.existingMissingArtists.length) {
+    showToast("Nenhum artista faltante disponível para marcar.", "warn");
+    return;
+  }
+
+  const btn = document.getElementById("btn-pl-edit-mark-recent");
+  btn.disabled = true;
+  try {
+    const recent = await apiFetch("/api/playlists/recent-artists");
+    const recentArtists = recent.artists || [];
+    if (!recentArtists.length) {
+      showToast(
+        "Nenhum download recente registrado ainda. Faça um download ou clique em 'Atualizar do Drive'.",
+        "warn"
+      );
+      return;
+    }
+
+    const matchRes = await apiFetch("/api/playlists/match-names", {
+      method: "POST",
+      body: JSON.stringify({
+        names: recentArtists.join(", "),
+        candidates: state.existingMissingArtists.map((a) => a.name),
+      }),
+    });
+
+    const newlyMarked = matchRes.selected || [];
+    if (!newlyMarked.length) {
+      showToast(
+        `Todos os artistas de '${recent.source_label}' já estão nesta playlist!`,
+        "warn"
+      );
+      return;
+    }
+
+    newlyMarked.forEach((a) => state.selectedMissingToAdd.add(a));
+    renderMissingArtistsCheckboxes();
+    renderMissingAddTags();
+    showToast(`${newlyMarked.length} recente(s) marcados (${recent.source_label}): ${newlyMarked.slice(0, 4).join(", ")}${newlyMarked.length > 4 ? "..." : ""}`);
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
   }
 });
 

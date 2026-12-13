@@ -191,6 +191,13 @@
     "source": "deezer",
     "updated_at": "2026-12-13"
   },
+  "All Seasons Music": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
   "All Time Low": {
     "genres": [
       "alternativo"
@@ -303,6 +310,18 @@
     "country": "",
     "nacional": null,
     "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Audrey Hepburn": {
+    "genres": [
+      "pop",
+      "jazz",
+      "r&b",
+      "filmes/games"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz+deezer",
     "updated_at": "2026-12-13"
   },
   "Authority Zero": {
@@ -499,6 +518,32 @@
     "country": "",
     "nacional": null,
     "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Bill Withers": {
+    "genres": [
+      "soul",
+      "funk",
+      "pop soul",
+      "blues",
+      "singer-songwriter",
+      "1970s",
+      "deep soul",
+      "motown",
+      "smooth soul",
+      "rhythm & blues",
+      "classic pop and rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Billy Holyday, Rodgers, Hart": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
     "updated_at": "2026-12-13"
   },
   "Billy Talent": {
@@ -728,6 +773,15 @@
     "source": "deezer",
     "updated_at": "2026-12-13"
   },
+  "Camille, Michael Giacchino": {
+    "genres": [
+      "filmes/games"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
   "Cartola": {
     "genres": [
       "samba/pagode",
@@ -760,6 +814,15 @@
   "chemical-x": {
     "genres": [
       "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Chet Baker": {
+    "genres": [
+      "jazz"
     ],
     "country": "",
     "nacional": null,
@@ -908,6 +971,25 @@
     "genres": [
       "punk",
       "punk rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Dean Martin": {
+    "genres": [
+      "pop",
+      "big band",
+      "christmas music",
+      "easy listening",
+      "country pop",
+      "vocal jazz",
+      "standards",
+      "traditional pop",
+      "adult standards",
+      "american",
+      "classic pop and rock"
     ],
     "country": "US",
     "nacional": false,
@@ -1075,6 +1157,40 @@
     "source": "deezer",
     "updated_at": "2026-12-13"
   },
+  "Edith Piaf": {
+    "genres": [
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ella Fitzgerald": {
+    "genres": [
+      "jazz"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ella Fitzgerald, Kahn": {
+    "genres": [
+      "jazz"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ella Fitzgerald, Louis Armstrong": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
   "Elvis Presley": {
     "genres": [
       "rock",
@@ -1130,6 +1246,17 @@
     "country": "GB",
     "nacional": false,
     "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Etta James": {
+    "genres": [
+      "rock",
+      "jazz",
+      "r&b"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
     "updated_at": "2026-12-13"
   },
   "Evanescence": {
@@ -1305,6 +1432,38 @@
     "country": "",
     "nacional": null,
     "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Frank Sinatra, Antonio Carlos Jobim": {
+    "genres": [
+      "pop",
+      "mpb",
+      "samba/pagode",
+      "jazz"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Frank Sinatra, Count Basie": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Frankie Valli": {
+    "genres": [
+      "rock",
+      "pop",
+      "classic pop and rock",
+      "pop music",
+      "aln-sh"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
     "updated_at": "2026-12-13"
   },
   "Fugazi": {
@@ -1629,6 +1788,29 @@
     "source": "musicbrainz",
     "updated_at": "2026-12-13"
   },
+  "James Brown & The Famous Flames": {
+    "genres": [
+      "soul",
+      "funk",
+      "disco",
+      "rhythm & blues",
+      "rnb",
+      "_wip_"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Janis Joplin": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
   "JAŸ-Z": {
     "genres": [
       "pop rap",
@@ -1774,6 +1956,13 @@
     "source": "musicbrainz",
     "updated_at": "2026-12-13"
   },
+  "Kitty Kallen, The Harry James Orchestra": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
   "Korn": {
     "genres": [
       "nu metal",
@@ -1827,6 +2016,24 @@
     "country": "",
     "nacional": null,
     "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Lesley Gore": {
+    "genres": [
+      "teen pop",
+      "sunshine pop",
+      "bubblegum pop",
+      "pop",
+      "brill building",
+      "2008 universal fire victim",
+      "girl group",
+      "classic pop and rock",
+      "bubblegum",
+      "a filk artist"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
     "updated_at": "2026-12-13"
   },
   "Less Than Jake": {
@@ -1995,6 +2202,25 @@
     "source": "musicbrainz",
     "updated_at": "2026-12-13"
   },
+  "Louis Armstrong And His Orchestra": {
+    "genres": [
+      "big band",
+      "dixieland",
+      "jazz",
+      "swing"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Louis Prima, Keely Smith, Sam Butera And The Witnesses": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
   "Luniz": {
     "genres": [
       "hip hop",
@@ -2023,6 +2249,17 @@
   },
   "M.O.P": {
     "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Mark Miller": {
+    "genres": [
+      "rock",
+      "alternativo",
       "rap/hip hop"
     ],
     "country": "",
@@ -2145,6 +2382,15 @@
     "country": "US",
     "nacional": false,
     "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Michael Giacchino": {
+    "genres": [
+      "filmes/games"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
     "updated_at": "2026-12-13"
   },
   "Michelle Branch": {
@@ -2302,9 +2548,32 @@
     "source": "deezer",
     "updated_at": "2026-12-13"
   },
+  "Nancy Sinatra, Lee Hazlewood": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Nancy Sinatra, sonny bono": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
   "Nas": {
     "genres": [
       "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Nat King Cole": {
+    "genres": [
+      "jazz"
     ],
     "country": "",
     "nacional": null,
@@ -2333,6 +2602,15 @@
   "New Found Glory": {
     "genres": [
       "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Nina Simone": {
+    "genres": [
+      "jazz"
     ],
     "country": "",
     "nacional": null,
@@ -2564,11 +2842,30 @@
     "source": "deezer",
     "updated_at": "2026-12-13"
   },
+  "Patience & Prudence": {
+    "genres": [
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
   "Patsy Cline": {
     "genres": [],
     "country": "",
     "nacional": null,
     "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Paul Anka": {
+    "genres": [
+      "jazz",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
     "updated_at": "2026-12-13"
   },
   "Pearl Jam": {
@@ -2579,6 +2876,34 @@
     "country": "",
     "nacional": null,
     "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Peggy Lee": {
+    "genres": [
+      "jazz",
+      "vocal jazz",
+      "pop",
+      "big band",
+      "traditional pop",
+      "standards",
+      "show tunes",
+      "blues",
+      "swing",
+      "jazz pop",
+      "latin jazz",
+      "vocal pop",
+      "cast recordings",
+      "torch songs",
+      "torch song",
+      "adult standards",
+      "american",
+      "female vocalist",
+      "easy listening soundtracks and musicals",
+      "2008 universal fire victim"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
     "updated_at": "2026-12-13"
   },
   "Pennywise": {
@@ -2917,6 +3242,19 @@
     "country": "",
     "nacional": null,
     "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ritchie Valens": {
+    "genres": [
+      "tex-mex",
+      "rock & roll",
+      "chicano rock",
+      "death by plane crash",
+      "death by airplane"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
     "updated_at": "2026-12-13"
   },
   "Riverboat Gamblers": {
@@ -3598,6 +3936,20 @@
     "source": "deezer",
     "updated_at": "2026-12-13"
   },
+  "The Ink Spots": {
+    "genres": [
+      "jazz",
+      "doo-wop",
+      "vocal jazz",
+      "blues",
+      "swing",
+      "2008 universal fire victim"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
   "The Interrupters": {
     "genres": [
       "punk rock",
@@ -3647,6 +3999,13 @@
     "country": "",
     "nacional": null,
     "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Marvelettes, Holland, Gorman": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
     "updated_at": "2026-12-13"
   },
   "The Mighty Mighty Bosstones": {
@@ -3717,6 +4076,405 @@
     "country": "US",
     "nacional": false,
     "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Red Jumpsuit Apparatus": {
+    "genres": [
+      "emo",
+      "emo pop",
+      "post-hardcore",
+      "rock",
+      "pop punk",
+      "hard rock",
+      "christian rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Ronettes": {
+    "genres": [
+      "pop",
+      "clássica",
+      "r&b"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Skyliners": {
+    "genres": [
+      "jazz",
+      "música religiosa",
+      "electro",
+      "reggae"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Starting Line": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Strokes": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Suicide Machines": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Supremes": {
+    "genres": [
+      "pop",
+      "r&b",
+      "soul & funk"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Swellers": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Used": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Vandals": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The verve": {
+    "genres": [
+      "alternative rock",
+      "britpop",
+      "british",
+      "neo-psychedelia",
+      "shoegaze",
+      "uk",
+      "post-britpop",
+      "rock",
+      "britannique",
+      "english",
+      "rock and indie",
+      "space rock revival",
+      "indie rock",
+      "space rock",
+      "dream pop",
+      "wigan"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Vines": {
+    "genres": [
+      "alternativo",
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Wonder Years": {
+    "genres": [
+      "pop punk",
+      "easycore",
+      "melodic hardcore",
+      "emo",
+      "emo pop"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Third Eye Blind": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Thirty Seconds To Mars": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Three Days Grace": {
+    "genres": [
+      "rock",
+      "alternative rock",
+      "hard rock",
+      "post-grunge",
+      "alternative metal"
+    ],
+    "country": "CA",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Thrice": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Tom DeLonge": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Tonic": {
+    "genres": [
+      "alternative rock",
+      "folk rock",
+      "alternative",
+      "post-grunge",
+      "roots rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Transplants": {
+    "genres": [
+      "punk rock",
+      "rap rock",
+      "punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Turbonegro": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Turnstile": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Useless ID": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Valencia": {
+    "genres": [
+      "rap/hip hop",
+      "electro"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Van Halen": {
+    "genres": [
+      "hard rock",
+      "rock",
+      "glam metal",
+      "heavy metal",
+      "metal",
+      "classic rock",
+      "estados unidos",
+      "glam rock",
+      "aor",
+      "pop rock",
+      "van halen",
+      "pop/rock",
+      "classic pop and rock",
+      "jump"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Warren G": {
+    "genres": [
+      "rap/hip hop",
+      "soul & funk"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "We The Kings": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Weezer": {
+    "genres": [
+      "alternative rock",
+      "power pop",
+      "rock",
+      "pop rock",
+      "geek rock",
+      "alternative pop",
+      "indie rock",
+      "emo",
+      "pop punk",
+      "pop",
+      "alternative",
+      "garage rock",
+      "mainstream rock",
+      "alternative/indie rock",
+      "nerd music",
+      "american",
+      "usa",
+      "américain",
+      "post-grunge",
+      "weezer"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Westside Connection": {
+    "genres": [
+      "hip hop",
+      "gangsta rap",
+      "west coast hip hop"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Wheatus": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Wu-Tang Clan": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Yann Tiersen": {
+    "genres": [
+      "alternativo",
+      "electro",
+      "clássica"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Yellowcard": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "zebrahead": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
     "updated_at": "2026-12-13"
   }
 }

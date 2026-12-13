@@ -14,10 +14,41 @@ from mutagen import File as MutagenFile
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError
 from mutagen.mp4 import MP4, MP4Cover
 
-from core.catalog import AUDIO_EXTENSIONS, BASE_DIR, load_remote
+from core.catalog import (
+    AUDIO_EXTENSIONS,
+    BASE_DIR,
+    SUBPROCESS_NO_WINDOW_FLAGS,
+    load_remote,
+    record_last_download,
+    sort_key_alpha,
+)
 
 YOUTUBE_HOST_RE = re.compile(r"https?://(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/", re.IGNORECASE)
 SPOTIFY_HOST_RE = re.compile(r"https?://(?:open\.)?spotify\.com/", re.IGNORECASE)
+WIN_SILENT_HOOK_DIR = Path(__file__).resolve().parent / "_win_silent"
+
+
+def _build_silent_env(base_env: dict | None = None) -> dict:
+    env = dict(base_env if base_env is not None else os.environ)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    if sys.platform == "win32" and WIN_SILENT_HOOK_DIR.is_dir():
+        hook_str = str(WIN_SILENT_HOOK_DIR)
+        existing = env.get("PYTHONPATH", "")
+        parts = [p for p in existing.split(os.pathsep) if p] if existing else []
+        if hook_str not in parts:
+            parts.insert(0, hook_str)
+        env["PYTHONPATH"] = os.pathsep.join(parts)
+    return env
+
+
+def _build_silent_startupinfo():
+    if sys.platform != "win32":
+        return None
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 0
+    return si
 
 
 def _handle_remove_readonly(func, path, exc_info):
@@ -125,8 +156,10 @@ def run_streaming_subprocess(
         text=True,
         encoding="utf-8",
         errors="replace",
-        env=env,
+        env=_build_silent_env(env),
         bufsize=1,
+        creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
+        startupinfo=_build_silent_startupinfo(),
     )
     assert proc.stdout is not None
     for raw_line in proc.stdout:
@@ -372,11 +405,20 @@ def download_and_upload(
             raise RuntimeError(f"Falha ao enviar para o Google Drive via rclone (codigo {up_rc}).")
 
         safe_rmtree(run_dir)
+        downloaded_artists = sorted(
+            {item.split("/", 1)[0] for item in rel_list if "/" in item},
+            key=sort_key_alpha,
+        )
+        try:
+            record_last_download(downloaded_artists, rel_list, query=raw_query)
+        except Exception:
+            pass
         if log_cb:
             log_cb("[SUCESSO] Musicas enviadas para o Google Drive com sucesso!")
         return {
             "ok": True,
             "files": rel_list,
+            "artists": downloaded_artists,
             "count": len(rel_list),
             "remote": remote,
         }
@@ -424,6 +466,7 @@ def replace_track_on_drive(
         subprocess.run(
             ["rclone", "copyto", f"{remote}/{clean_rel}", str(arq_orig_local)],
             capture_output=True,
+            creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
         )
         meta_orig = extrair_metadados_originais(arq_orig_local, clean_rel)
         if log_cb:

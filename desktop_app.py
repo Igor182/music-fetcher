@@ -1,8 +1,36 @@
+import subprocess
+import sys
+
+# Patch global em subprocess.Popen no Windows ANTES de importar qualquer outro modulo
+# Garante execucao 100% silenciosa em bibliotecas externas (pywebview, pythonnet, rclone, yt-dlp, spotdl, ffmpeg)
+if sys.platform == "win32" and not getattr(subprocess.Popen, "_music_fetcher_silent", False):
+    _ORIG_POPEN = subprocess.Popen
+
+    class _SilentPopen(_ORIG_POPEN):
+        _music_fetcher_silent = True
+
+        def __init__(self, *args, **kwargs):
+            creationflags = int(kwargs.get("creationflags", 0) or 0)
+            detached = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            if not (creationflags & detached):
+                creationflags |= subprocess.CREATE_NO_WINDOW
+            kwargs["creationflags"] = creationflags
+
+            si = kwargs.get("startupinfo")
+            if si is None:
+                si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 0
+            kwargs["startupinfo"] = si
+
+            super().__init__(*args, **kwargs)
+
+    subprocess.Popen = _SilentPopen
+
 import argparse
 import ctypes
 import inspect
 import os
-import sys
 import threading
 import time
 import urllib.error

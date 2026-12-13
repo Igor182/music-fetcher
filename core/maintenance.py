@@ -12,6 +12,7 @@ from core.catalog import (
     AUDIO_EXTENSIONS,
     BASE_DIR,
     DEFAULT_IGNORED_FOLDERS,
+    SUBPROCESS_NO_WINDOW_FLAGS,
     RcloneError,
     is_ignored_folder,
     normalize_artist_key,
@@ -46,6 +47,7 @@ def contar_arquivos_pasta_remota(remote: str, pasta: str) -> int:
         text=True,
         encoding="utf-8",
         errors="replace",
+        creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
     )
     if res.returncode != 0:
         return 0
@@ -143,8 +145,16 @@ def merge_artist_folders(
             action=f"mesclar '{origem}' em '{dest}'",
             timeout=300.0,
         )
-        subprocess.run(["rclone", "rmdirs", f"{remote}/{origem}"], capture_output=True)
-        subprocess.run(["rclone", "rmdir", f"{remote}/{origem}"], capture_output=True)
+        subprocess.run(
+            ["rclone", "rmdirs", f"{remote}/{origem}"],
+            capture_output=True,
+            creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
+        )
+        subprocess.run(
+            ["rclone", "rmdir", f"{remote}/{origem}"],
+            capture_output=True,
+            creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
+        )
         merged.append(origem)
         if log_cb:
             log_cb(f"[OK] '{origem}' unificada em '{dest}'.")
@@ -165,6 +175,7 @@ def inspecionar_arquivo_local(remote_alvo: str, rel_path: str) -> tuple[float | 
         res = subprocess.run(
             ["rclone", "copyto", f"{remote_alvo}/{rel_path}", str(local_file)],
             capture_output=True,
+            creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
         )
         if res.returncode != 0 or not local_file.is_file():
             return None, None
