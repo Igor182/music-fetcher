@@ -1,0 +1,3722 @@
+{
+  "+44": {
+    "genres": [
+      "pop punk",
+      "pop",
+      "alternative rock",
+      "alternative",
+      "alternative pop",
+      "alternative/indie rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "2Pac": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "3 Doors Down": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "311": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "50 Cent": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "A Day To Remember": {
+    "genres": [
+      "metalcore",
+      "pop punk",
+      "easycore",
+      "post-hardcore",
+      "alternative rock",
+      "hardcore",
+      "emo pop",
+      "pop rock",
+      "2000s",
+      "melodic hardcore",
+      "post hardcore",
+      "alternative hardcore",
+      "2010s",
+      "punk rock",
+      "emo",
+      "screamo",
+      "hardcore punk",
+      "acoustic rock",
+      "rock and indie",
+      "emocore"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "A Wilhelm Scream": {
+    "genres": [
+      "alternativo",
+      "jazz"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Aerosmith": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "AFI": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Against Me!": {
+    "genres": [
+      "punk rock",
+      "punk",
+      "folk punk",
+      "indie",
+      "2000s",
+      "acoustic rock",
+      "pop punk",
+      "rock",
+      "pop",
+      "folk rock",
+      "alternative",
+      "country rock",
+      "cowpunk",
+      "alternative punk",
+      "punk revival",
+      "alternative/indie rock",
+      "laura jane grace",
+      "pop and chart",
+      "folk punk rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Al Bowlly": {
+    "genres": [
+      "death by bomb"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Alice in Chains": {
+    "genres": [
+      "grunge",
+      "alternative rock",
+      "alternative metal",
+      "acoustic rock",
+      "heavy metal",
+      "sludge metal",
+      "hard rock",
+      "rock",
+      "doom metal",
+      "stoner metal",
+      "glam metal",
+      "metal",
+      "stoner rock",
+      "psychedelic rock",
+      "glam rock",
+      "1990s",
+      "glam",
+      "estados unidos",
+      "hard alternative",
+      "american"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Alien Ant Farm": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Alkaline Trio": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "All Time Low": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Allister": {
+    "genres": [
+      "rock",
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "American Hi-Fi": {
+    "genres": [
+      "punk",
+      "rock",
+      "alternative rock",
+      "punk rock",
+      "pop rock",
+      "pop punk",
+      "alternative",
+      "classic pop and rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Anberlin": {
+    "genres": [
+      "alternativo",
+      "música religiosa",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Anti-Flag": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Arctic Monkeys": {
+    "genres": [
+      "indie rock",
+      "alternative rock",
+      "garage rock revival",
+      "post-punk revival",
+      "british",
+      "baroque pop",
+      "garage rock",
+      "rock",
+      "uk",
+      "psychedelic rock",
+      "neo-psychedelia",
+      "sheffield",
+      "pop",
+      "dance",
+      "house",
+      "electronica",
+      "alternative",
+      "art rock",
+      "psychedelic pop",
+      "alternative/indie rock"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Athenaeum": {
+    "genres": [
+      "alternativo",
+      "singer & songwriter"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Attack! Attack!": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Audioslave": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Authority Zero": {
+    "genres": [
+      "alternative rock",
+      "surf",
+      "reggae rock",
+      "skate punk",
+      "ska punk",
+      "pop punk",
+      "punk rock",
+      "melodic hardcore",
+      "punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Autopilot Off": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Avail": {
+    "genres": [
+      "hardcore punk",
+      "punk",
+      "melodic hardcore",
+      "punk rock",
+      "rock",
+      "richmond",
+      "glam punk",
+      "hardcore",
+      "usa",
+      "virginia"
+    ],
+    "country": "",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Avenged Sevenfold": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Backyard Babies": {
+    "genres": [
+      "punk rock",
+      "hard rock",
+      "glam punk",
+      "alternative rock",
+      "swedish",
+      "seen live",
+      "glam rock"
+    ],
+    "country": "SE",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Bad Religion": {
+    "genres": [
+      "punk rock",
+      "punk",
+      "melodic hardcore",
+      "hardcore punk",
+      "skate punk",
+      "rock",
+      "80s",
+      "90s",
+      "american",
+      "usa",
+      "américain",
+      "california",
+      "00s",
+      "rock and indie",
+      "epitaph",
+      "atlantic",
+      "california punk",
+      "classic hardcore punk",
+      "classic punk",
+      "10s"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Basement": {
+    "genres": [
+      "emo",
+      "pop punk",
+      "hardcore",
+      "alternative rock",
+      "uk",
+      "indie rock",
+      "post-grunge",
+      "melodic hardcore",
+      "ipswich"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Batfoot!": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Beatles": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Bee Gees": {
+    "genres": [
+      "disco",
+      "pop",
+      "soft rock",
+      "baroque pop",
+      "rock",
+      "dance",
+      "british",
+      "classic rock",
+      "psychedelic pop",
+      "pop rock",
+      "blue-eyed soul",
+      "classic pop and rock",
+      "uk",
+      "adult contemporary",
+      "english",
+      "aln-sh"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Belmont": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ben E. King": {
+    "genres": [
+      "rock",
+      "r&b"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Big L": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Big Pun": {
+    "genres": [
+      "rap/hip hop",
+      "r&b"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Billy Talent": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Black Flag": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Black Sabbath": {
+    "genres": [
+      "heavy metal",
+      "hard rock",
+      "traditional doom metal",
+      "metal",
+      "doom metal",
+      "proto doom",
+      "british",
+      "rock",
+      "classic rock",
+      "blues rock",
+      "uk",
+      "psychedelic rock",
+      "birmingham",
+      "black sabbath",
+      "untied kingdom",
+      "reino unido",
+      "heavy",
+      "heavy blues",
+      "english",
+      "dark"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Blink 182": {
+    "genres": [
+      "rock"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Bloodhound Gang": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Blur": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Bobby Darin": {
+    "genres": [
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Bodyjar": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Bone Thugs-N-Harmony": {
+    "genres": [
+      "hip hop",
+      "gangsta rap",
+      "g-funk",
+      "horrorcore",
+      "midwest hip hop",
+      "hardcore hip hop",
+      "chopper"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Boston": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Bowling For Soup": {
+    "genres": [
+      "pop punk",
+      "punk rock",
+      "alternative rock",
+      "power pop",
+      "pop rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Box Car Racer": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "BOYS LIKE GIRLS": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Breaking Benjamin": {
+    "genres": [
+      "alternative metal",
+      "post-grunge",
+      "alternative rock",
+      "hard rock",
+      "metal",
+      "rock",
+      "nu metal",
+      "heavy metal"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Bring Me The Horizon": {
+    "genres": [
+      "metalcore",
+      "alternative rock",
+      "alternative metal",
+      "deathcore",
+      "pop rock",
+      "post-hardcore",
+      "emo",
+      "melodic metalcore",
+      "electronic",
+      "nu metal",
+      "screamo",
+      "psychedelic rock",
+      "rock",
+      "pop",
+      "drum and bass",
+      "heavy metal",
+      "house",
+      "metal",
+      "death metal",
+      "hard rock"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Bullet For My Valentine": {
+    "genres": [
+      "metal",
+      "pop",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Busta Rhymes": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Callejeros": {
+    "genres": [
+      "rock latino",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Cartola": {
+    "genres": [
+      "samba/pagode",
+      "pop"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Catch 22": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Charlie Brown Jr": {
+    "genres": [
+      "alternative rock"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "chemical-x": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Chief State": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Children Of Bodom": {
+    "genres": [
+      "metal",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Cidade Negra": {
+    "genres": [
+      "reggae",
+      "pop"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Circle Jerks": {
+    "genres": [
+      "punk",
+      "hardcore punk",
+      "california",
+      "california punk",
+      "classic hardcore punk",
+      "classic punk",
+      "los angeles punk",
+      "pigfuck"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "CLIFFDIVER": {
+    "genres": [
+      "emo pop",
+      "emo",
+      "pop punk",
+      "pop rock",
+      "punk rock",
+      "punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Comeback Kid": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Consumed": {
+    "genres": [
+      "electro",
+      "rock",
+      "música religiosa",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Coolio": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Cpm 22": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Crazy Town": {
+    "genres": [
+      "alternativo",
+      "rock",
+      "pop",
+      "dance"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Creedence Clearwater Survivel": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Days of the new": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Dead Fish": {
+    "genres": [
+      "melodic hardcore",
+      "punk rock",
+      "hardcore punk"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Dead To Me": {
+    "genres": [
+      "punk",
+      "punk rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Deftones": {
+    "genres": [
+      "alternative metal",
+      "nu metal",
+      "alternative rock",
+      "metal",
+      "shoegaze",
+      "heavy metal",
+      "rock",
+      "american",
+      "hard alternative",
+      "stoner rock",
+      "usa",
+      "alternative",
+      "new metal",
+      "américain",
+      "art rock",
+      "stoner metal",
+      "experimental rock",
+      "post-metal",
+      "rock and indie"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Derek & Dominos": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Descendents": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Destine": {
+    "genres": [
+      "rock",
+      "alternativo",
+      "pop",
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Diesel Boy": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Disturbed": {
+    "genres": [
+      "nu metal",
+      "alternative metal",
+      "heavy metal",
+      "metal",
+      "hard rock",
+      "rock",
+      "industrial rock",
+      "american",
+      "alternative",
+      "usa",
+      "melodic",
+      "english",
+      "illinois",
+      "united states",
+      "angry",
+      "percussive",
+      "vulgar",
+      "hard alternative",
+      "alternative/rock/metal",
+      "new metal"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "DJ Quik": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "DMX": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Down By Law": {
+    "genres": [
+      "punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Dr. Dre": {
+    "genres": [
+      "hip hop",
+      "west coast hip hop",
+      "gangsta rap",
+      "g-funk",
+      "pop rap",
+      "hardcore hip hop",
+      "instrumental hip hop",
+      "rap",
+      "producer",
+      "rapper",
+      "classic pop and rock",
+      "relic inn",
+      "alliteration",
+      "ai slop"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Drowning Pool": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Eazy-E": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Elvis Presley": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Eminem": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Engenheiros Do Hawaii": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Eric Clapton": {
+    "genres": [
+      "blues",
+      "blues rock",
+      "rock",
+      "singer-songwriter",
+      "guitar",
+      "classic rock",
+      "soft rock",
+      "guitarists",
+      "pop",
+      "british",
+      "reggae",
+      "hard rock",
+      "psychedelic rock",
+      "pop rock",
+      "electric blues",
+      "british blues",
+      "acoustic blues",
+      "pop/rock",
+      "montreux",
+      "british rhythm & blues"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Evanescence": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Eve 6": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Face To Face": {
+    "genres": [
+      "alternative rock",
+      "punk",
+      "punk rock",
+      "pop punk",
+      "skate punk",
+      "rock",
+      "melodic punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Faith no More": {
+    "genres": [
+      "alternative metal",
+      "alternative rock",
+      "funk metal",
+      "experimental",
+      "metal",
+      "post-punk",
+      "rock",
+      "hard alternative",
+      "crossover",
+      "funk rock",
+      "pop rock",
+      "rap metal",
+      "classic pop and rock",
+      "usa"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Fall Out Boy": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Fenix TX": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "FIDLAR": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Five Easy Pieces": {
+    "genres": [
+      "alternativo",
+      "pop",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Flobots": {
+    "genres": [
+      "rap/hip hop",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Fluf": {
+    "genres": [
+      "filmes/games",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Foo Fighters": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Forfun": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Fountains Of Wayne": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Four Year Strong": {
+    "genres": [
+      "pop punk",
+      "easycore",
+      "alternative rock",
+      "melodic hardcore",
+      "hardcore"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Foxboro Hottubs": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Frank Sinatra": {
+    "genres": [
+      "jazz"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Fugazi": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Funeral For A Friend": {
+    "genres": [
+      "alternative rock",
+      "emo",
+      "post-hardcore",
+      "rock and indie",
+      "alternative hardcore",
+      "emocore",
+      "pop screamo",
+      "screamo"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Gang Starr": {
+    "genres": [
+      "rap/hip hop",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Gene Kelly": {
+    "genres": [
+      "jazz",
+      "pop",
+      "filmes/games"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Geto Boys": {
+    "genres": [
+      "hip hop",
+      "horrorcore",
+      "hardcore hip hop",
+      "southern hip hop",
+      "gangsta rap",
+      "chopped and screwed",
+      "mid-school hip hop"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "girlfriends": {
+    "genres": [
+      "experimental",
+      "math rock",
+      "emo"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Goldfinger": {
+    "genres": [
+      "ska punk",
+      "punk rock",
+      "ska",
+      "pop punk",
+      "third wave ska"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Good Charlotte": {
+    "genres": [
+      "alternativo",
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Good Riddance": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Green Day": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Gren day": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Guns 'N Roses": {
+    "genres": [
+      "hard rock",
+      "glam metal",
+      "rock",
+      "heavy metal",
+      "art rock",
+      "punk rock",
+      "arena rock",
+      "aor",
+      "metal",
+      "folk rock",
+      "glam punk",
+      "estados unidos",
+      "american",
+      "band",
+      "acoustic rock",
+      "pop rock",
+      "piano rock",
+      "glam",
+      "2008 universal fire victim",
+      "industrial rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Guttermouth": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "H2O": {
+    "genres": [
+      "alternativo",
+      "rap/hip hop",
+      "r&b",
+      "electro",
+      "música asiática"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Hank Williams": {
+    "genres": [
+      "country",
+      "honky tonk",
+      "traditional country",
+      "classic country",
+      "folk",
+      "blues",
+      "rockabilly",
+      "poetry",
+      "gospel",
+      "country blues",
+      "outlaw country",
+      "country gospel",
+      "american",
+      "hillbilly",
+      "death by heart failure"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Harvey Danger": {
+    "genres": [
+      "alternative rock",
+      "rock",
+      "american",
+      "indie rock",
+      "classic pop and rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Home Grown": {
+    "genres": [
+      "punk",
+      "ska punk",
+      "pop punk",
+      "skate punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Hoobastank": {
+    "genres": [
+      "alternativo",
+      "pop",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Hot Water Music": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Hüsker Dü": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ice Cube": {
+    "genres": [
+      "hip hop",
+      "gangsta rap",
+      "west coast hip hop",
+      "hardcore hip hop",
+      "political hip hop",
+      "g-funk",
+      "american",
+      "hip-hop",
+      "west coast hip-hop",
+      "pop rap",
+      "political rap",
+      "boom bap",
+      "relic inn",
+      "hip hop rnb and dance hall"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Iggy Pop": {
+    "genres": [
+      "rock",
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ignite": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Iron Maiden": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "James Brown": {
+    "genres": [
+      "soul",
+      "funk",
+      "film soundtrack",
+      "disco",
+      "rhythm & blues",
+      "blues",
+      "christmas music",
+      "american",
+      "rnb",
+      "rhythm and blues",
+      "rock and indie"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "JAŸ-Z": {
+    "genres": [
+      "pop rap",
+      "east coast hip hop",
+      "hip hop",
+      "grammy winner",
+      "boom bap",
+      "pop",
+      "hardcore hip hop",
+      "chipmunk soul",
+      "rap",
+      "rapper",
+      "us",
+      "mashup",
+      "new york hip hop",
+      "luxury rap",
+      "relic inn",
+      "hip-hop",
+      "hiphop",
+      "hip hop rnb and dance hall",
+      "united states"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Jerry Lee Lewis": {
+    "genres": [
+      "pop",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Jettingham": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Jimmi Hendrix": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Jimmy & Rats": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Jimmy Eat World": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "John Frusciante": {
+    "genres": [
+      "experimental rock",
+      "rock",
+      "alternative rock",
+      "singer-songwriter",
+      "indie rock",
+      "art rock",
+      "slacker rock",
+      "blues rock"
+    ],
+    "country": "",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Kaiser Chiefs": {
+    "genres": [
+      "indie rock",
+      "british",
+      "britpop",
+      "dance-pop",
+      "rock",
+      "alternative rock",
+      "power pop",
+      "synth-pop",
+      "post-punk revival",
+      "pop rock",
+      "synthpop",
+      "uk",
+      "indie",
+      "alternative",
+      "english",
+      "rock and indie"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Keane": {
+    "genres": [
+      "pop",
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Keyshia Cole": {
+    "genres": [
+      "r&b"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Kids In Glass Houses": {
+    "genres": [
+      "pop rock",
+      "pop punk",
+      "pop and chart"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Korn": {
+    "genres": [
+      "nu metal",
+      "alternative metal",
+      "metal",
+      "alternative rock",
+      "rock",
+      "heavy metal",
+      "american",
+      "hard rock",
+      "industrial",
+      "industrial rock",
+      "california",
+      "brostep",
+      "hard alternative",
+      "industrial metal",
+      "new metal",
+      "acoustic rock",
+      "nu-metal",
+      "united states"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Lagwagon": {
+    "genres": [
+      "punk",
+      "punk rock",
+      "skate punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Lars Frederiksen and the Bastards": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Led Zeppelin": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Less Than Jake": {
+    "genres": [
+      "ska punk",
+      "punk rock",
+      "ska",
+      "punk",
+      "skate punk",
+      "christian hardcore",
+      "usa"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Liam Gallagher": {
+    "genres": [
+      "rock",
+      "britpop",
+      "alternative rock"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Limp Bizkit": {
+    "genres": [
+      "nu metal",
+      "rapcore",
+      "rap metal",
+      "rap rock",
+      "alternative metal",
+      "rock",
+      "alternative rock",
+      "metal",
+      "nu-metal",
+      "american",
+      "seen live",
+      "crossover",
+      "hip hop",
+      "pop rock",
+      "pop and chart",
+      "2008 universal fire victim",
+      "hard alternative",
+      "rap",
+      "new metal",
+      "rock rap"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Linkin Park": {
+    "genres": [
+      "nu metal",
+      "rock",
+      "rap rock",
+      "metal",
+      "alternative rock",
+      "rap metal",
+      "alternative metal",
+      "pop",
+      "electropop",
+      "post-grunge",
+      "pop rock",
+      "heavy metal",
+      "hip hop",
+      "hard rock",
+      "rapcore",
+      "alt rock",
+      "electronic rock",
+      "american",
+      "usa",
+      "art rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Lit": {
+    "genres": [
+      "alternativo",
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Little Anthony & The Imperials": {
+    "genres": [
+      "r&b",
+      "electro",
+      "pop",
+      "blues"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Little Richard": {
+    "genres": [
+      "rock",
+      "r&b",
+      "música religiosa"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Local H": {
+    "genres": [
+      "alternative rock",
+      "grunge",
+      "post-grunge",
+      "hard rock",
+      "alternative metal",
+      "post-hardcore",
+      "noise rock",
+      "slacker rock",
+      "punk rock",
+      "post-grunge grunge"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Logic": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Louis Armstrong": {
+    "genres": [
+      "jazz",
+      "dixieland",
+      "swing",
+      "vocal jazz",
+      "gospel",
+      "traditional pop",
+      "pop",
+      "blues",
+      "soul",
+      "2008 universal fire victim",
+      "american",
+      "classic pop and rock",
+      "sm",
+      "aa0003000",
+      "death by heart attack"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Luniz": {
+    "genres": [
+      "hip hop",
+      "rap",
+      "gangsta rap",
+      "oakland",
+      "bay area",
+      "east bay",
+      "west coast hip hop"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Lustra": {
+    "genres": [
+      "rock",
+      "alternativo",
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "M.O.P": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Masked Intruder": {
+    "genres": [
+      "rock",
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Matanza": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Mayday Parade": {
+    "genres": [
+      "alternative rock",
+      "emo",
+      "pop punk",
+      "emo pop",
+      "power pop",
+      "indie rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Me First and the Gimme Gimmes": {
+    "genres": [
+      "punk rock",
+      "covers",
+      "punk covers",
+      "punk",
+      "cover band",
+      "usa"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Megadeth": {
+    "genres": [
+      "thrash metal",
+      "heavy metal",
+      "speed metal",
+      "metal",
+      "rock",
+      "american",
+      "old school thrash",
+      "hard rock",
+      "alternative metal",
+      "metallica",
+      "80's",
+      "melodic thrash",
+      "estados unidos",
+      "political",
+      "usa",
+      "melodic",
+      "california",
+      "technical",
+      "american thrash metal",
+      "stfu totally better than metallica"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Mest": {
+    "genres": [
+      "alternative rock",
+      "punk rock",
+      "ska punk",
+      "pop punk",
+      "melodic hardcore"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Metallica": {
+    "genres": [
+      "thrash metal",
+      "heavy metal",
+      "metal",
+      "hard rock",
+      "american",
+      "rock",
+      "rockgruppe",
+      "speed metal",
+      "virtuoso",
+      "bay area",
+      "angry",
+      "energetic",
+      "political",
+      "progressive metal",
+      "usa",
+      "américain",
+      "california",
+      "united states",
+      "90s metal",
+      "80's"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Michelle Branch": {
+    "genres": [
+      "alternative rock",
+      "pop rock",
+      "country pop",
+      "rock",
+      "singer-songwriter",
+      "indie rock",
+      "country",
+      "power pop",
+      "indie pop",
+      "dance pop",
+      "alternative/indie rock",
+      "contemporary pop/rock",
+      "adult alternative pop/rock",
+      "contemporary singer/songwriter",
+      "lilith",
+      "neo mellow",
+      "candy pop",
+      "singer/songwriter"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Millencolin": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Minor Threat": {
+    "genres": [
+      "hardcore punk",
+      "straight edge",
+      "punk",
+      "american",
+      "washington dc",
+      "usa",
+      "washington"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Misfits": {
+    "genres": [
+      "alternativo",
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Mobb Deep": {
+    "genres": [
+      "rap/hip hop",
+      "r&b"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Muse": {
+    "genres": [
+      "alternative rock",
+      "rock",
+      "progressive rock",
+      "symphonic rock",
+      "uk",
+      "british",
+      "pop rock",
+      "alternative metal",
+      "art rock",
+      "post-grunge",
+      "neo-progressive rock",
+      "alternative dance",
+      "pop",
+      "dubstep",
+      "dance",
+      "house",
+      "hard rock",
+      "electronica",
+      "psychedelic rock",
+      "space rock"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Mustard Plug": {
+    "genres": [
+      "ska",
+      "punk",
+      "ska punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Mute": {
+    "genres": [
+      "punk"
+    ],
+    "country": "CA",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "MxPx": {
+    "genres": [
+      "punk rock",
+      "pop punk",
+      "punk",
+      "rock",
+      "christian punk",
+      "american",
+      "skate punk",
+      "christian rock",
+      "alt punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "My Chemical Romance": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "N.W.A": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Nas": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Neck Deep": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Neckscars": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "New Found Glory": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Nine Days": {
+    "genres": [
+      "rock",
+      "pop",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Nirvana": {
+    "genres": [
+      "grunge",
+      "alternative rock",
+      "rock",
+      "noise rock",
+      "american",
+      "acoustic rock",
+      "seattle",
+      "90s",
+      "sludge metal",
+      "punk",
+      "usa",
+      "electronic",
+      "pop",
+      "ambient",
+      "punk rock",
+      "experimental",
+      "hip hop",
+      "hard rock",
+      "meditative",
+      "alternative"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "No Fun At All": {
+    "genres": [
+      "punk",
+      "sweden"
+    ],
+    "country": "SE",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "No Use For A Name": {
+    "genres": [
+      "punk rock",
+      "pop punk",
+      "skate punk",
+      "melodic hardcore",
+      "bay area punk",
+      "pigfuck",
+      "punk",
+      "christian hardcore",
+      "usa",
+      "california"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "No Use For a Name": {
+    "genres": [
+      "punk rock",
+      "pop punk",
+      "skate punk",
+      "melodic hardcore",
+      "bay area punk",
+      "pigfuck",
+      "punk",
+      "christian hardcore",
+      "usa",
+      "california"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "NOFX": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "O Rappa": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Oasis": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "One Hidden Frame": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "FI",
+    "nacional": false,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Operation Ivy": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ozzy Ozzborne": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "P.O.D": {
+    "genres": [
+      "nu metal",
+      "christian metal",
+      "rap metal",
+      "alternative metal",
+      "alternative rock",
+      "christian rock",
+      "rap rock",
+      "rock",
+      "metal",
+      "new metal",
+      "rapcore"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Panic! At The Disco": {
+    "genres": [
+      "pop punk",
+      "pop rock",
+      "power pop",
+      "group turned solo project",
+      "rock",
+      "alternative rock",
+      "emo",
+      "electropop",
+      "baroque pop",
+      "chamber pop",
+      "emo pop",
+      "tumblr",
+      "pop and chart",
+      "emo-pop",
+      "pop/rock",
+      "united states",
+      "jon walker",
+      "ryan ross",
+      "spence smith",
+      "brendon urie"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Papa Roach": {
+    "genres": [
+      "nu metal",
+      "hard rock",
+      "alternative rock",
+      "alternative metal",
+      "rap rock",
+      "pop rock",
+      "heavy metal",
+      "rapcore",
+      "rock",
+      "metal",
+      "alternative",
+      "pop and chart"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Paramore": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Parkway Drive": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Patsy Cline": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Pearl Jam": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Pennywise": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Perkele": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Phone Trio": {
+    "genres": [
+      "pop",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Pink Floyd": {
+    "genres": [
+      "progressive rock",
+      "psychedelic rock",
+      "rock",
+      "art rock",
+      "space rock",
+      "progressive",
+      "rock opera",
+      "psychedelic",
+      "classic rock",
+      "blues rock",
+      "album rock",
+      "psychedelic pop",
+      "experimental rock",
+      "acid rock",
+      "symphonic rock",
+      "proto-prog",
+      "70s",
+      "80s",
+      "90s",
+      "british"
+    ],
+    "country": "",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Pinkshift": {
+    "genres": [
+      "rock",
+      "punk",
+      "post-punk",
+      "pop punk"
+    ],
+    "country": "",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Pkew Pkew Pkew": {
+    "genres": [
+      "punk"
+    ],
+    "country": "",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Propagandhi": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Puddle Of Mudd": {
+    "genres": [
+      "rock",
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Pulley": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Punk Rock": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "PUP": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Pushover": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Queens of the Stone age": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Radiohead": {
+    "genres": [
+      "alternative rock",
+      "art rock",
+      "rock",
+      "electronic",
+      "british",
+      "experimental rock",
+      "indie rock",
+      "experimental",
+      "art pop",
+      "electronica",
+      "alternative",
+      "britpop",
+      "alternative rock music",
+      "post-britpop",
+      "progressive rock music",
+      "idm",
+      "uk",
+      "post-grunge",
+      "english",
+      "chamber pop"
+    ],
+    "country": "GB",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Rage Against The Machine": {
+    "genres": [
+      "alternative metal",
+      "rap metal",
+      "funk metal",
+      "rap rock",
+      "alternative rock",
+      "nu metal",
+      "heavy metal",
+      "metal",
+      "rapcore",
+      "hard alternative",
+      "rock",
+      "american",
+      "rock and indie",
+      "best of",
+      "angry",
+      "political"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Rage Against the machine": {
+    "genres": [
+      "alternative metal",
+      "rap metal",
+      "funk metal",
+      "rap rock",
+      "alternative rock",
+      "nu metal",
+      "heavy metal",
+      "metal",
+      "rapcore",
+      "hard alternative",
+      "rock",
+      "american",
+      "rock and indie",
+      "best of",
+      "angry",
+      "political"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Raimundos": {
+    "genres": [
+      "punk rock",
+      "hardcore punk",
+      "alternative rock",
+      "reggae",
+      "brasil",
+      "alternative metal",
+      "rock alternativo",
+      "forrocore",
+      "metal alternativo",
+      "rock brasil"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Rakim": {
+    "genres": [
+      "hip hop",
+      "east coast hip hop",
+      "server name",
+      "hiphop",
+      "us"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Ramones": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Rancid": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Real Friends": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Red Hot Chili Peppers": {
+    "genres": [
+      "funk rock",
+      "rock",
+      "alternative rock",
+      "rap rock",
+      "pop rock",
+      "funk metal",
+      "funk",
+      "punk",
+      "otherside",
+      "80s",
+      "90s",
+      "punk rock",
+      "psychedelic rock",
+      "live",
+      "heavy metal",
+      "rap",
+      "metal",
+      "american",
+      "crossover",
+      "hard rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Reel Big Fish": {
+    "genres": [
+      "reggae",
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Relient K": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Rise Against": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Riverboat Gamblers": {
+    "genres": [
+      "punk",
+      "alternative rock",
+      "pop punk",
+      "punk rock"
+    ],
+    "country": "",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Rock clássico": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Roy Orbison": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Scarface": {
+    "genres": [
+      "rap/hip hop",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Screeching Weasel": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Seed": {
+    "genres": [
+      "alternativo",
+      "rock",
+      "electro"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Semisonic": {
+    "genres": [
+      "alternative rock",
+      "rock",
+      "power pop",
+      "pop rock",
+      "pop and chart",
+      "2008 universal fire victim"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Sepultura": {
+    "genres": [
+      "thrash metal",
+      "groove metal",
+      "heavy metal",
+      "death metal",
+      "metal",
+      "alternative metal",
+      "rock music",
+      "brazil",
+      "brazilian metal",
+      "brazilian",
+      "brasil",
+      "south american",
+      "rock and indie"
+    ],
+    "country": "BR",
+    "nacional": true,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Sex Pistols": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Shades Apart": {
+    "genres": [
+      "punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Sid Vicious": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Silverchair": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Simple Plan": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Skank": {
+    "genres": [
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Slipknot": {
+    "genres": [
+      "nu metal",
+      "alternative metal",
+      "metal",
+      "heavy metal",
+      "alternative rock",
+      "rock",
+      "metalcore",
+      "groove metal",
+      "hard alternative",
+      "rock and indie",
+      "new metal",
+      "rap metal"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Snoop Dogg": {
+    "genres": [
+      "hip hop",
+      "gangsta rap",
+      "g-funk",
+      "west coast hip hop",
+      "rock",
+      "pop",
+      "drum and bass",
+      "rap",
+      "dance",
+      "house",
+      "funk",
+      "electronica",
+      "pop rap",
+      "california",
+      "god",
+      "christian rap",
+      "religious",
+      "contemporary gospel",
+      "sxsw",
+      "top 100"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Social Distortion": {
+    "genres": [
+      "punk",
+      "cowpunk",
+      "pigfuck",
+      "cowboy poetry",
+      "punk rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Socialburn": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Something Corporate": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Soundgarden": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "SR-71": {
+    "genres": [
+      "pop punk",
+      "rock",
+      "alternative rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Staind": {
+    "genres": [
+      "alternative rock",
+      "nu metal",
+      "post-grunge",
+      "alternative metal",
+      "rock",
+      "metal",
+      "american",
+      "grunge",
+      "hard rock",
+      "sludge metal"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Stereophonics": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Stone Temple Pilots": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Strike Anywhere": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Stroke 9": {
+    "genres": [],
+    "country": "",
+    "nacional": null,
+    "source": "none",
+    "updated_at": "2026-12-13"
+  },
+  "Strung Out": {
+    "genres": [
+      "punk",
+      "skate punk",
+      "rock",
+      "hardcore punk",
+      "melodic hardcore"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Sublime": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Sugar Ray": {
+    "genres": [
+      "alternativo",
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Sugarcult": {
+    "genres": [
+      "pop punk",
+      "aln-sh"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Suicidal Tendencies": {
+    "genres": [
+      "thrash metal",
+      "crossover thrash",
+      "hardcore punk",
+      "alternative metal",
+      "funk metal",
+      "skate punk",
+      "metal",
+      "hardcore",
+      "punk",
+      "pigfuck",
+      "80s",
+      "90s",
+      "american",
+      "thrash",
+      "rapcore",
+      "classic metal",
+      "california punk",
+      "classic hardcore punk",
+      "classic punk",
+      "classic thrash metal"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Sum 41": {
+    "genres": [
+      "pop punk",
+      "punk rock",
+      "alternative rock",
+      "canadian",
+      "rock",
+      "punk",
+      "skate punk",
+      "game",
+      "alternative metal",
+      "melodic hardcore",
+      "vgm",
+      "scotty doesn't know",
+      "2008 universal fire victim",
+      "soundtrack",
+      "video game",
+      "rock and indie"
+    ],
+    "country": "CA",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Sunny Day Real Estate": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Swingin' Utters": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "System of a Down": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Taking Back Sunday": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Taproot": {
+    "genres": [
+      "rock",
+      "nu metal",
+      "alternative metal"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Teenage Bottlerocket": {
+    "genres": [
+      "punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "Temple of the dog": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "Ten Foot Pole": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The All-American Rejects": {
+    "genres": [
+      "pop punk",
+      "power pop",
+      "rock",
+      "alternative rock",
+      "punk rock",
+      "emo pop",
+      "pop",
+      "alternative",
+      "pop and chart",
+      "pop/rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Ataris": {
+    "genres": [
+      "punk",
+      "pop punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Black Pacific": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz+deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Bouncing Souls": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Business": {
+    "genres": [
+      "alternativo",
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Casualties": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Chainsmokers": {
+    "genres": [
+      "dance",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Chats": {
+    "genres": [
+      "punk rock",
+      "hard rock",
+      "garage punk",
+      "hardcore punk",
+      "australia",
+      "shed rock"
+    ],
+    "country": "AU",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Clash": {
+    "genres": [
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Click Five": {
+    "genres": [
+      "alternativo",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Cure": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Diamonds": {
+    "genres": [
+      "canadian"
+    ],
+    "country": "CA",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Distillers": {
+    "genres": [
+      "punk rock",
+      "punk",
+      "alternative rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Everly Brothers": {
+    "genres": [
+      "pop",
+      "rockabilly",
+      "rock & roll",
+      "pop rock",
+      "country pop",
+      "rock and roll",
+      "close harmony",
+      "classic pop and rock"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Explosion": {
+    "genres": [
+      "dance",
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Flatliners": {
+    "genres": [
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Game": {
+    "genres": [
+      "rap/hip hop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Ghost Inside": {
+    "genres": [
+      "rock",
+      "alternativo",
+      "metal"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Interrupters": {
+    "genres": [
+      "punk rock",
+      "ska punk",
+      "punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Jam": {
+    "genres": [
+      "rock",
+      "pop"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Killers": {
+    "genres": [
+      "rock",
+      "alternativo"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Lemonheads": {
+    "genres": [
+      "folk",
+      "alternativo",
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Living End": {
+    "genres": [
+      "rock"
+    ],
+    "country": "",
+    "nacional": null,
+    "source": "deezer",
+    "updated_at": "2026-12-13"
+  },
+  "The Mighty Mighty Bosstones": {
+    "genres": [
+      "ska",
+      "ska punk",
+      "ska core",
+      "punk",
+      "american"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The mighty mighty bosstones": {
+    "genres": [
+      "ska",
+      "ska punk",
+      "ska core",
+      "punk",
+      "american"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Notorious B.I.G": {
+    "genres": [
+      "hip hop",
+      "gangsta rap",
+      "east coast hip hop",
+      "boom bap",
+      "hardcore hip hop",
+      "death by murder",
+      "rap",
+      "hip hop rnb and dance hall"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  },
+  "The Offspring": {
+    "genres": [
+      "punk rock",
+      "pop punk",
+      "punk",
+      "skate punk",
+      "rock",
+      "alternative rock",
+      "ska punk",
+      "american",
+      "grunge",
+      "melodic hardcore",
+      "comedy rock",
+      "90s",
+      "california",
+      "orange county",
+      "00s",
+      "rock and indie",
+      "classic pop and rock",
+      "epitaph",
+      "classic pop punk",
+      "california punk"
+    ],
+    "country": "US",
+    "nacional": false,
+    "source": "musicbrainz",
+    "updated_at": "2026-12-13"
+  }
+}
