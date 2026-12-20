@@ -45,6 +45,9 @@ playlists_m3u/
 .tmp_organize/
 .tmp_spotdl_replace/
 .tmp_audit/
+cache_capas/
+cache_audio/
+window_state.json
 lista.txt
 auditoria_catalogo.txt
 

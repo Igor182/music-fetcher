@@ -37,7 +37,9 @@ Write-Host "[2/2] Empacotando MusicFetcher.exe via PyInstaller..."
     --hidden-import "uvicorn.protocols.websockets.auto" `
     --hidden-import "uvicorn.lifespan" `
     --hidden-import "uvicorn.lifespan.on" `
+    --hidden-import "core.audio_cache" `
     --hidden-import "core.catalog" `
+    --hidden-import "core.covers" `
     --hidden-import "core.playlists" `
     --hidden-import "core.downloader" `
     --hidden-import "core.maintenance" `

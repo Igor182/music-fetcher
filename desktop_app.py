@@ -30,6 +30,7 @@ if sys.platform == "win32" and not getattr(subprocess.Popen, "_music_fetcher_sil
 import argparse
 import ctypes
 import inspect
+import json
 import os
 import threading
 import time
@@ -45,6 +46,325 @@ from web_server import DEFAULT_HOST, DEFAULT_PORT, create_app, get_lan_ip, set_s
 
 WINDOW_TITLE = "Music Fetcher Studio"
 APP_USER_MODEL_ID = "IgorMelo.MusicFetcher.Studio.2"
+WINDOW_STATE_FILE = BASE_DIR / "window_state.json"
+DEFAULT_WINDOW_WIDTH = 1320
+DEFAULT_WINDOW_HEIGHT = 860
+MIN_WINDOW_WIDTH = 900
+MIN_WINDOW_HEIGHT = 620
+
+
+def _screen_to_rect(screen) -> tuple[int, int, int, int] | None:
+    try:
+        x = int(getattr(screen, "x", 0))
+        y = int(getattr(screen, "y", 0))
+        w = int(getattr(screen, "width", 0))
+        h = int(getattr(screen, "height", 0))
+        if w > 0 and h > 0:
+            return (x, y, w, h)
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def _get_windows_primary_work_area() -> tuple[int, int, int, int] | None:
+    if os.name != "nt":
+        return None
+    try:
+        class _RECT(ctypes.Structure):
+            _fields_ = [
+                ("left", ctypes.c_long),
+                ("top", ctypes.c_long),
+                ("right", ctypes.c_long),
+                ("bottom", ctypes.c_long),
+            ]
+
+        SPI_GETWORKAREA = 0x0030
+        rect = _RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(rect), 0):
+            w = rect.right - rect.left
+            h = rect.bottom - rect.top
+            if w > 0 and h > 0:
+                return (int(rect.left), int(rect.top), int(w), int(h))
+    except Exception:
+        pass
+    try:
+        user32 = ctypes.windll.user32
+        w = int(user32.GetSystemMetrics(0))
+        h = int(user32.GetSystemMetrics(1))
+        if w > 0 and h > 0:
+            return (0, 0, w, h)
+    except Exception:
+        pass
+    return None
+
+
+def get_primary_screen_rect(screens=None) -> tuple[int, int, int, int]:
+    """Retorna (x, y, width, height) do monitor principal em pixels logicos."""
+    rects: list[tuple[int, int, int, int]] = []
+    if screens:
+        for s in screens:
+            r = _screen_to_rect(s)
+            if r is not None:
+                rects.append(r)
+
+    for r in rects:
+        if r[0] == 0 and r[1] == 0:
+            return r
+    if rects:
+        return rects[0]
+
+    win_rect = _get_windows_primary_work_area()
+    if win_rect is not None:
+        return win_rect
+
+    return (0, 0, 1920, 1080)
+
+
+def compute_centered_window_state(screens=None) -> dict:
+    """Calcula posicao e tamanho padrao centralizados no monitor principal."""
+    mon_x, mon_y, mon_w, mon_h = get_primary_screen_rect(screens)
+    width = min(DEFAULT_WINDOW_WIDTH, max(MIN_WINDOW_WIDTH, mon_w - 40)) if mon_w > MIN_WINDOW_WIDTH else min(DEFAULT_WINDOW_WIDTH, mon_w)
+    height = min(DEFAULT_WINDOW_HEIGHT, max(MIN_WINDOW_HEIGHT, mon_h - 80)) if mon_h > MIN_WINDOW_HEIGHT else min(DEFAULT_WINDOW_HEIGHT, mon_h)
+    width = max(MIN_WINDOW_WIDTH, int(width))
+    height = max(MIN_WINDOW_HEIGHT, int(height))
+    x = int(mon_x + max(0, (mon_w - width) // 2))
+    y = int(mon_y + max(0, (mon_h - height) // 2))
+    return {
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "maximized": False,
+    }
+
+
+def is_rect_visible_on_screens(x: int, y: int, width: int, height: int, screens=None) -> bool:
+    """Garante que a barra de titulo da janela esteja visivel em algum monitor conectado."""
+    rects: list[tuple[int, int, int, int]] = []
+    if screens:
+        for s in screens:
+            r = _screen_to_rect(s)
+            if r is not None:
+                rects.append(r)
+    if not rects:
+        rects = [get_primary_screen_rect(None)]
+
+    for sx, sy, sw, sh in rects:
+        overlap_x = min(x + width, sx + sw) - max(x, sx)
+        overlap_y = min(y + min(height, 80), sy + sh) - max(y, sy)
+        if overlap_x >= 100 and overlap_y >= 24:
+            return True
+    return False
+
+
+def load_window_state(state_path: Path = WINDOW_STATE_FILE, screens=None) -> dict:
+    """Carrega estado salvo da janela ou centraliza no monitor principal na primeira execucao."""
+    centered = compute_centered_window_state(screens)
+    if not state_path.is_file():
+        return centered
+
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return centered
+
+        width = max(MIN_WINDOW_WIDTH, int(raw["width"]))
+        height = max(MIN_WINDOW_HEIGHT, int(raw["height"]))
+        x = int(raw["x"])
+        y = int(raw["y"])
+        maximized = bool(raw.get("maximized", False))
+
+        if not is_rect_visible_on_screens(x, y, width, height, screens):
+            mon_x, mon_y, mon_w, mon_h = get_primary_screen_rect(screens)
+            x = int(mon_x + max(0, (mon_w - width) // 2))
+            y = int(mon_y + max(0, (mon_h - height) // 2))
+
+        return {
+            "x": x,
+            "y": y,
+            "width": width,
+            "height": height,
+            "maximized": maximized,
+        }
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return centered
+
+
+def save_window_state(state: dict, state_path: Path = WINDOW_STATE_FILE) -> None:
+    """Persiste x, y, width, height e maximized de forma atomica em window_state.json."""
+    payload = {
+        "x": int(state["x"]),
+        "y": int(state["y"]),
+        "width": max(MIN_WINDOW_WIDTH, int(state["width"])),
+        "height": max(MIN_WINDOW_HEIGHT, int(state["height"])),
+        "maximized": bool(state.get("maximized", False)),
+    }
+    try:
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = state_path.with_suffix(".json.tmp")
+        tmp_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp_path, state_path)
+    except OSError:
+        pass
+
+
+def _is_native_window_state(window, state_name: str) -> bool | None:
+    """Consulta WindowState nativo no Windows (WinForms) quando disponivel."""
+    try:
+        native = getattr(window, "native", None)
+        if native is None:
+            return None
+        ws = getattr(native, "WindowState", None)
+        if ws is None:
+            return None
+        return str(ws).lower() == state_name.lower()
+    except Exception:
+        return None
+
+
+def attach_window_state_persistence(
+    window,
+    initial_state: dict,
+    state_path: Path = WINDOW_STATE_FILE,
+    debounce_seconds: float = 0.3,
+) -> dict:
+    """Conecta eventos de mover, redimensionar, maximizar e fechar para salvar window_state.json."""
+    lock = threading.Lock()
+    tracked = {
+        "x": int(initial_state["x"]),
+        "y": int(initial_state["y"]),
+        "width": max(MIN_WINDOW_WIDTH, int(initial_state["width"])),
+        "height": max(MIN_WINDOW_HEIGHT, int(initial_state["height"])),
+        "maximized": bool(initial_state.get("maximized", False)),
+    }
+    flags = {"minimized": False}
+    timer_ref: list[threading.Timer | None] = [None]
+
+    def _flush_now() -> None:
+        with lock:
+            t = timer_ref[0]
+            if t is not None:
+                t.cancel()
+                timer_ref[0] = None
+            snapshot = dict(tracked)
+        save_window_state(snapshot, state_path)
+
+    def _schedule_save() -> None:
+        with lock:
+            t = timer_ref[0]
+            if t is not None:
+                t.cancel()
+            if debounce_seconds <= 0:
+                snapshot = dict(tracked)
+                timer_ref[0] = None
+            else:
+                new_timer = threading.Timer(debounce_seconds, _flush_now)
+                new_timer.daemon = True
+                timer_ref[0] = new_timer
+                new_timer.start()
+                return
+        save_window_state(snapshot, state_path)
+
+    def _on_moved(x, y):
+        try:
+            ix, iy = int(x), int(y)
+        except (TypeError, ValueError):
+            return
+        if ix <= -10000 or iy <= -10000:
+            return
+        native_max = _is_native_window_state(window, "Maximized")
+        native_min = _is_native_window_state(window, "Minimized")
+        with lock:
+            if native_max is True or native_min is True or tracked["maximized"] or flags["minimized"]:
+                return
+            tracked["x"] = ix
+            tracked["y"] = iy
+        _schedule_save()
+
+    def _on_resized(width, height):
+        try:
+            iw, ih = int(width), int(height)
+        except (TypeError, ValueError):
+            return
+        if iw < MIN_WINDOW_WIDTH or ih < MIN_WINDOW_HEIGHT:
+            return
+        native_max = _is_native_window_state(window, "Maximized")
+        native_min = _is_native_window_state(window, "Minimized")
+        with lock:
+            if native_max is True or native_min is True or tracked["maximized"] or flags["minimized"]:
+                return
+            tracked["width"] = iw
+            tracked["height"] = ih
+        _schedule_save()
+
+    def _on_maximized():
+        with lock:
+            tracked["maximized"] = True
+            flags["minimized"] = False
+        _flush_now()
+
+    def _on_minimized():
+        with lock:
+            flags["minimized"] = True
+
+    def _on_restored():
+        with lock:
+            tracked["maximized"] = False
+            flags["minimized"] = False
+            try:
+                wx, wy = int(window.x), int(window.y)
+                ww, wh = int(window.width), int(window.height)
+                if wx > -10000 and wy > -10000 and ww >= MIN_WINDOW_WIDTH and wh >= MIN_WINDOW_HEIGHT:
+                    tracked["x"] = wx
+                    tracked["y"] = wy
+                    tracked["width"] = ww
+                    tracked["height"] = wh
+            except Exception:
+                pass
+        _flush_now()
+
+    def _on_closing():
+        native_max = _is_native_window_state(window, "Maximized")
+        native_min = _is_native_window_state(window, "Minimized")
+        with lock:
+            if native_max is True:
+                tracked["maximized"] = True
+            elif native_max is False and native_min is not True:
+                tracked["maximized"] = False
+            if not tracked["maximized"] and not flags["minimized"] and native_min is not True:
+                try:
+                    wx, wy = int(window.x), int(window.y)
+                    ww, wh = int(window.width), int(window.height)
+                    if wx > -10000 and wy > -10000 and ww >= MIN_WINDOW_WIDTH and wh >= MIN_WINDOW_HEIGHT:
+                        tracked["x"] = wx
+                        tracked["y"] = wy
+                        tracked["width"] = ww
+                        tracked["height"] = wh
+                except Exception:
+                    pass
+        _flush_now()
+
+    events = getattr(window, "events", None)
+    if events is not None:
+        for ev_name, handler in (
+            ("moved", _on_moved),
+            ("resized", _on_resized),
+            ("maximized", _on_maximized),
+            ("minimized", _on_minimized),
+            ("restored", _on_restored),
+            ("closing", _on_closing),
+        ):
+            try:
+                ev = getattr(events, ev_name, None)
+                if ev is not None:
+                    ev += handler
+            except Exception:
+                pass
+
+    return tracked
 
 
 def resolve_icon_path() -> Path | None:
@@ -189,14 +509,34 @@ def launch_desktop_or_browser(
         try:
             import webview
 
+            screens = getattr(webview, "screens", None)
+            win_state = load_window_state(WINDOW_STATE_FILE, screens=screens)
+
+            create_kwargs: dict = {
+                "width": win_state["width"],
+                "height": win_state["height"],
+                "min_size": (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
+                "background_color": "#0b0e14",
+            }
+            try:
+                cw_sig = inspect.signature(webview.create_window)
+                if "x" in cw_sig.parameters and "y" in cw_sig.parameters:
+                    create_kwargs["x"] = win_state["x"]
+                    create_kwargs["y"] = win_state["y"]
+                if "maximized" in cw_sig.parameters:
+                    create_kwargs["maximized"] = bool(win_state["maximized"])
+            except (ValueError, TypeError):
+                create_kwargs["x"] = win_state["x"]
+                create_kwargs["y"] = win_state["y"]
+                create_kwargs["maximized"] = bool(win_state["maximized"])
+
             window = webview.create_window(
                 WINDOW_TITLE,
                 local_url,
-                width=1320,
-                height=860,
-                min_size=(900, 620),
-                background_color="#0b0e14",
+                **create_kwargs,
             )
+            attach_window_state_persistence(window, win_state, WINDOW_STATE_FILE)
+
             if icon_path is not None and os.name == "nt":
                 def _on_shown():
                     threading.Thread(

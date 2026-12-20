@@ -20,6 +20,94 @@ from core.catalog import (
 ARTISTS_COMMENT_RE = re.compile(r"^\s*#\s*ARTISTS\s*:\s*(.+?)\s*$", re.IGNORECASE)
 YEAR_RE = re.compile(r"\b(19\d{2}|20\d{2})\b")
 INVALID_FILENAME_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+LEADING_TRACK_NUM_RE = re.compile(r"^\s*\d{1,3}\s*[-._)]\s+")
+
+
+def normalize_rel_track_path(raw_path: str) -> str:
+    """Normaliza linha .m3u8 ou caminho relativo para 'Artista/Album/Faixa.ext'."""
+    norm = str(raw_path or "").strip().replace("\\", "/")
+    while norm.startswith("../"):
+        norm = norm[3:]
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm.lstrip("/")
+
+
+def to_musicolet_rel_path(raw_path: str) -> str:
+    """Converte caminho de faixa para o formato relativo '../Artista/...' usado pelo Musicolet."""
+    clean = normalize_rel_track_path(raw_path)
+    return f"../{clean}" if clean else ""
+
+
+def parse_playlist_track_item(raw_line: str) -> dict:
+    """Extrai metadados estruturados de uma linha de faixa de playlist ou caminho do catalogo."""
+    clean_path = normalize_rel_track_path(raw_line)
+    parts = [p for p in clean_path.split("/") if p]
+    artist = parts[0] if len(parts) >= 2 else ""
+    album = "/".join(parts[1:-1]) if len(parts) >= 3 else ""
+    filename = parts[-1] if parts else clean_path
+    stem = Path(filename).stem if filename else clean_path
+    title = LEADING_TRACK_NUM_RE.sub("", stem).strip() or stem
+    ext = Path(filename).suffix.lower().lstrip(".")
+    return {
+        "path": clean_path,
+        "m3u_line": to_musicolet_rel_path(clean_path),
+        "artist": artist,
+        "album": album,
+        "filename": filename,
+        "title": title,
+        "ext": ext,
+    }
+
+
+def build_playlist_mosaic_covers(track_items: list[dict], limit: int = 4) -> list[dict]:
+    """Seleciona ate 4 pares distintos de (artist, album) para o mosaico de capas da playlist."""
+    seen: set[tuple[str, str]] = set()
+    covers: list[dict] = []
+    for item in track_items:
+        artist = str(item.get("artist") or "").strip()
+        album = str(item.get("album") or "").strip()
+        if not artist:
+            continue
+        key = (normalize_artist_key(artist), normalize_artist_key(album))
+        if key in seen:
+            continue
+        seen.add(key)
+        covers.append({"artist": artist, "album": album})
+        if len(covers) >= limit:
+            break
+    return covers
+
+
+def search_catalog_tracks(
+    tracks_by_artist: dict[str, list[str]],
+    query: str = "",
+    limit: int = 40,
+) -> tuple[int, list[dict]]:
+    """Busca rapida de faixas no catalogo por nome da musica, artista ou album."""
+    tokens = [
+        strip_accents(tok).casefold()
+        for tok in re.split(r"\s+", str(query or "").strip())
+        if tok.strip()
+    ]
+    matches: list[dict] = []
+    total = 0
+
+    for artist in sorted(tracks_by_artist.keys(), key=sort_key_alpha):
+        tracks = tracks_by_artist.get(artist) or []
+        for rel in tracks:
+            clean_rel = normalize_rel_track_path(rel)
+            if not clean_rel or not clean_rel.lower().endswith(AUDIO_EXTENSIONS):
+                continue
+            if tokens:
+                haystack = strip_accents(clean_rel).casefold()
+                if not all(tok in haystack for tok in tokens):
+                    continue
+            total += 1
+            if len(matches) < limit:
+                matches.append(parse_playlist_track_item(clean_rel))
+
+    return total, matches
 
 
 def parse_number_selection(raw_input: str, max_index: int) -> tuple[list[int], list[str]]:

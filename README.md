@@ -1,6 +1,21 @@
-# Music Fetcher
+# Music Fetcher Studio
 
-Suíte CLI em Python (compatível com **Arch Linux** e **Windows**) para baixar, organizar com metadados, gerar playlists `.m3u` interativas direto da nuvem e sincronizar uma biblioteca musical offline (~29,3 GiB / ~3.360 faixas) entre o PC, o **Google Drive** e um smartphone **Android** (**FolderSync** + **Musicolet**).
+Aplicativo desktop/web em estilo streaming (Dark Mode + **FastAPI** + **pywebview**) e suíte CLI em Python (compatível com **Windows** e **Arch Linux**) para ouvir, baixar, organizar com metadados/capas, gerenciar playlists `.m3u8` interativas direto da nuvem e sincronizar uma biblioteca musical pessoal entre o PC, o **Google Drive** e o smartphone **Android** (**FolderSync** + **Musicolet**).
+
+![Music Fetcher Studio — Tela Home](assets/screenshot_home.jpg)
+
+---
+
+## Destaques da Interface (Music Fetcher Studio)
+
+- **Tela Home estilo streaming:** busca global em tempo real (Faixas, Artistas e Playlists), botão **"Tocar algo aleatório"** (mix do catálogo inteiro), chips clicáveis de gêneros, **Suas Playlists** com mosaico 2×2 de capas e play rápido, **Suas Favoritas ♥**, **Tocados recentemente** e **Artistas em destaque**.
+- **Mini Player fixo no rodapé:** sempre visível com memória automática da última faixa e do minuto exato (`localStorage`), modos **Aleatório (Shuffle)**, **Repetir (fila / faixa única)**, botão de **Favoritar (♡/♥)**, controle de volume, avanço automático na fila e **seek instantâneo**.
+- **Cache local inteligente (1 GB LRU) + Pré-carregamento:** faixas tocadas ficam em `cache_audio/` (até 1 GB com remoção automática das menos recentes) com suporte completo a `HTTP 206 Partial Content` (`Accept-Ranges: bytes`) e pré-carregamento em segundo plano da próxima faixa da fila (`/api/stream/prefetch`).
+- **Catálogo em Lista ou Grade com capas em cache:** alternância Lista/Grade salva em `localStorage`, capas buscadas sob demanda (`loading="lazy"`) via Deezer/iTunes Search API sem chave e salvas em `cache_capas/` (com fallback limpo por iniciais).
+- **Visualizador e Editor de Playlists (`.m3u8`):** clique em qualquer playlist do Drive para abrir com mosaico 2×2 de capas, tocar em sequência ou aleatório, adicionar músicas por busca rápida, remover faixas e salvar direto em `gdrive:Músicas/Playlists/` mantendo caminhos relativos para o Musicolet.
+- **Downloads & Substituição resilientes:** limpeza automática de parâmetros de rastreamento do Spotify (`?si=`, `&pt=`, `/intl-pt/`), exibição de logs reais em tempo real e **fallback automático via `yt-dlp`** (com extração de metadados da página do Spotify, formato `140/234` anti-403, retry com `--rm-cache-dir` e preservação de tags + capa via `mutagen`).
+- **Janela Desktop com memória de posição (`pywebview`):** centralizada no monitor principal na primeira abertura e restaurada automaticamente (`x`, `y`, `width`, `height`, `maximized`) em `window_state.json`, com execução 100% silenciosa no Windows (sem janelas de terminal).
+- **Acesso na rede local (Android / Wi-Fi):** abra a mesma interface responsiva no celular usando o endereço LAN exibido no rodapé.
 
 ---
 
@@ -8,14 +23,13 @@ Suíte CLI em Python (compatível com **Arch Linux** e **Windows**) para baixar,
 
 ```mermaid
 flowchart LR
-    A["main.py\n(baixar-musica)"] --> B["spotdl + ffmpeg\nDownload e metadados"]
-    B --> C["Pasta temporária\nArtista/Ano - Álbum/Faixa.ext"]
-    C --> D["rclone move\n(com rate-limit)"]
-    D --> E["Google Drive\ngdrive:Músicas"]
-    E <--> P["playlist_gen.py\n(criar-playlist)\nrclone lsf -> .m3u"]
-    E <--> O["arrumar_artista.py & numerar_album.py\nOrganização de faixas e tags via rclone"]
-    E --> F["FolderSync (Android)\nUnidirecional: Para a pasta da esquerda\n(To local folder)"]
-    F --> G["Musicolet\n/storage/emulated/0/Music/\n(Faixas + Playlists/*.m3u)"]
+    U["Music Fetcher Studio\nDesktop (pywebview) & Web/LAN"] --> API["FastAPI Backend\nweb_server.py + core/"]
+    API <--> AC["Cache Local\ncache_audio/ (LRU 1 GB)\ncache_capas/ + caches em memória"]
+    API --> DL["core/downloader.py\nspotdl + fallback yt-dlp\n(anti-403) + mutagen"]
+    DL --> E["Google Drive\ngdrive:Músicas"]
+    API <--> E
+    E --> F["FolderSync (Android)\nUnidirecional: To local folder"]
+    F --> G["Musicolet\n/storage/emulated/0/Music/\n(Faixas + Playlists/*.m3u8)"]
 ```
 
 ---
@@ -65,20 +79,22 @@ flowchart LR
 
 ## Como Usar
 
-### Interface Gráfica Desktop & Web (`iniciar_app.bat` / `desktop_app.py`)
+### Interface Gráfica Desktop & Web (`iniciar_app.pyw` / `desktop_app.py`)
 
 O projeto conta com uma interface gráfica moderna em Dark Mode (FastAPI + HTML/CSS/JS responsivo, sem Node.js) que funciona em paralelo ao CLI e já está pronta para uso também pelo navegador no **Android** na mesma rede Wi-Fi:
 
-- **Windows (1 clique, sem CMD):** dê duplo clique em **`iniciar_app.bat`** ou **`iniciar_app.pyw`** na raiz do projeto.
+- **Windows (1 clique, sem CMD):** dê duplo clique em **`iniciar_app.pyw`** (ou **`iniciar_app.bat`**) na raiz do projeto.
 - **Linux / Terminal:** `.venv/bin/python desktop_app.py` (escuta em `0.0.0.0:8000`).
-- **Janela nativa opcional:** se `pywebview` estiver instalado (`pip install pywebview`), abre como aplicativo desktop nativo; caso contrário, abre automaticamente no navegador padrão.
+- **Janela nativa com persistência:** com `pywebview` instalado, abre como aplicativo desktop nativo lembrando posição, tamanho e estado maximizado (`window_state.json`); sem `pywebview`, abre automaticamente no navegador padrão.
 - **Acesso no celular (Android):** consulte o endereço de rede exibido no rodapé da interface (ex.: `http://192.168.x.x:8000`) e abra no navegador do smartphone.
 
 Abas disponíveis na interface gráfica:
-1. **Catálogo & Drive:** lista pesquisável dos artistas (`catalogo_cache.json` + botão *Atualizar do Drive* e *Sincronizar Gêneros*), expansão por álbuns/faixas e substituição de faixas erradas (clipe/ao vivo) com 1 clique.
-2. **Playlists (.m3u8):** filtro por gênero (`artistas_generos.json`), checkboxes, colar/copiar "cola de artistas", preview das faixas e edição de playlists `.m3u8` existentes em `gdrive:Músicas/Playlists/`.
-3. **Baixar Músicas / Álbuns:** campo para Spotify ou YouTube / YouTube Music com log em tempo real na tela.
-4. **Manutenção & Auditoria:** mesclagem visual de pastas duplicadas lado a lado e tabela filtrável de auditoria de qualidade/clipes com botão *Substituir* em cada linha.
+1. **Home:** tela inicial com busca global (faixas, artistas e playlists), botão *Tocar algo aleatório*, chips clicáveis de gêneros, cards de *Suas Playlists* (com mosaico 2×2 e play rápido), *Suas Favoritas ♥*, *Tocados recentemente* e *Artistas em destaque*.
+2. **Catálogo & Drive:** visualização em **Lista** ou **Grade** (`localStorage`), capas com `loading="lazy"` em cache local (`cache_capas/`), filtro por texto/gênero/origem, expansão de álbuns com botão **▶ Play** em cada faixa e substituição de faixas erradas (clipe/ao vivo) com 1 clique (com fallback automático via `yt-dlp`).
+3. **Playlists (.m3u8):** criação de novas playlists por gênero (`artistas_generos.json`) ou lista colada, além do visualizador/editor **Minhas Playlists** estilo Spotify (mosaico 2×2, tocar em sequência ou aleatório, adicionar músicas por busca rápida, remover faixas, completar por artistas faltantes e salvar direto no Drive).
+4. **Baixar Músicas:** download de links do Spotify (track, álbum ou playlist, com limpeza automática de `?si=`/`&pt=` e fallback via `yt-dlp`), YouTube / YouTube Music ou busca por texto, com log em tempo real na tela e envio automático ao Drive.
+5. **Manutenção & Auditoria:** mesclagem visual de pastas duplicadas lado a lado e tabela filtrável de auditoria de qualidade/clipes com botão *Substituir* em cada linha.
+6. **Mini Player fixo no rodapé:** sempre acessível em qualquer aba com memória da última faixa/posição, *Shuffle*, *Repeat* (`off`/`all`/`one`), *Favoritar* (`♡`/`♥`), barra de progresso com seek instantâneo (cache local LRU de 1 GB em `cache_audio/` + prefetch da próxima faixa) e controle de volume.
 
 ### Menu Unificado CLI (`app-musica` / `app_musica.py`)
 
@@ -251,11 +267,16 @@ alias criar-playlist='python ~/projetos/music-fetcher/playlist_gen.py'
 
 | Arquivo | Função |
 | --- | --- |
-| `desktop_app.py` | Launcher Desktop (`pywebview` com fallback automático para o navegador) servindo o backend em `0.0.0.0:8000`. |
-| `web_server.py` | API FastAPI que serve a interface web responsiva e executa tarefas em background com log em tempo real. |
-| `iniciar_app.bat` / `iniciar_app.pyw` | Atalhos Windows para abrir a interface gráfica diretamente usando `.venv` sem janela de CMD. |
-| `core/` | Motor reutilizável (catálogo, playlists, download/substituição, manutenção/auditoria e jobs) compartilhado entre CLI e GUI. |
-| `web/` | Frontend Dark Mode responsivo (`index.html`, `styles.css`, `app.js`) sem build/Node.js, compatível com Desktop e Android. |
+| `desktop_app.py` | Launcher Desktop (`pywebview` com persistência de posição/tamanho/maximizado em `window_state.json` e fallback automático para o navegador) servindo o backend em `0.0.0.0:8000`. |
+| `web_server.py` | API FastAPI (catálogo, busca/mix aleatório, capas em cache, streaming com Range/prefetch, playlists `.m3u8`, downloads e manutenção com cache de leituras do Drive). |
+| `iniciar_app.pyw` / `iniciar_app.bat` | Atalhos Windows para abrir o Music Fetcher Studio diretamente via `.venv\Scripts\pythonw.exe` sem janela de terminal. |
+| `core/audio_cache.py` | Cache local de áudio (`cache_audio/`) com limite LRU de 1 GB, download atômico e lock por faixa. |
+| `core/covers.py` | Busca de capas de álbuns e fotos de artistas (Deezer / iTunes Search API sem chave) com cache local em `cache_capas/`. |
+| `core/downloader.py` | Motor de download e substituição (`spotdl` + limpeza de URLs do Spotify + fallback automático via `yt-dlp` anti-403 e preservação de tags/capas via `mutagen`). |
+| `core/` | Demais módulos reutilizáveis (`catalog.py`, `playlists.py`, `maintenance.py`, `jobs.py`) compartilhados entre CLI e GUI. |
+| `web/` | Frontend Dark Mode estilo streaming (`index.html`, `styles.css`, `app.js`) sem build/Node.js, compatível com Desktop e Android. |
+| `assets/` | Ícones do aplicativo (`app_icon.ico`, `app_icon.png`) e captura de tela (`screenshot_home.jpg`). |
+| `tests/` | Suíte de testes automatizados (`test_web_and_core.py`, `test_playlist_gen.py`). |
 | `app_musica.py` | Menu CLI unificado (`app-musica`) que integra todas as funcionalidades da suíte. |
 | `main.py` | CLI interativa de download (`spotdl`) e envio automático para o Drive (`rclone move`). |
 | `playlist_gen.py` | CLI interativa geradora/editora de playlists `.m3u8` direto da nuvem (seleção manual, por gênero e completar existentes). |

@@ -212,8 +212,8 @@
     "Nine Days",
     "Nirvana",
     "No Fun At All",
-    "No Use For A Name",
     "No Use For a Name",
+    "No Use For A Name",
     "NOFX",
     "O Rappa",
     "Oasis",
@@ -362,7 +362,7 @@
   "counts": {
     "+44": 3,
     "2Pac": 54,
-    "3 Doors Down": 1,
+    "3 Doors Down": 3,
     "311": 1,
     "50 Cent": 6,
     "A Day To Remember": 3,
@@ -588,7 +588,7 @@
     "Paul Anka": 1,
     "Pearl Jam": 11,
     "Peggy Lee": 1,
-    "Pennywise": 13,
+    "Pennywise": 14,
     "Perkele": 1,
     "Phone Trio": 1,
     "Pink Floyd": 71,
@@ -611,7 +611,7 @@
     "Red Hot Chili Peppers": 302,
     "Reel Big Fish": 3,
     "Relient K": 1,
-    "Rise Against": 4,
+    "Rise Against": 42,
     "Ritchie Valens": 1,
     "Riverboat Gamblers": 1,
     "Rock clássico": 107,
@@ -2623,6 +2623,8 @@
       "Valencia/This Could Be A Possibility/01 - The Space Between.m4a"
     ],
     "3 Doors Down": [
+      "3 Doors Down/Singles/Here Without You.m4a",
+      "3 Doors Down/Singles/When I'm Gone.m4a",
       "3 Doors Down/The Better Life/01 - Kryptonite.m4a"
     ],
     "Ten Foot Pole": [
@@ -5114,7 +5116,45 @@
       "Rise Against/Appeal To Reason/03 - Re-Education (Through Labor).m4a",
       "Rise Against/Appeal To Reason/11 - Savior.m4a",
       "Rise Against/Endgame Appeal To Reason Siren Song Of The Counter Culture The Sufferer & The Witness/03 - Re-Education (Through Labor).m4a",
-      "Rise Against/The Sufferer & The Witness/05 - Under The Knife.m4a"
+      "Rise Against/The Sufferer & The Witness/05 - Under The Knife.m4a",
+      "Rise Against/This Is Rise Against/01 - Savior.m4a",
+      "Rise Against/This Is Rise Against/02 - Prayer Of The Refugee.m4a",
+      "Rise Against/This Is Rise Against/03 - Satellite.m4a",
+      "Rise Against/This Is Rise Against/05 - Re-Education (Through Labor).m4a",
+      "Rise Against/This Is Rise Against/06 - The Good Left Undone.m4a",
+      "Rise Against/This Is Rise Against/07 - Help Is On The Way.m4a",
+      "Rise Against/This Is Rise Against/08 - Swing Life Away.m4a",
+      "Rise Against/This Is Rise Against/09 - Hero Of War.m4a",
+      "Rise Against/This Is Rise Against/10 - Injection.m4a",
+      "Rise Against/This Is Rise Against/13 - Audience Of One.m4a",
+      "Rise Against/This Is Rise Against/15 - The Violence.m4a",
+      "Rise Against/This Is Rise Against/16 - I Don’t Want To Be Here Anymore.m4a",
+      "Rise Against/This Is Rise Against/17 - From Heads Unworthy.m4a",
+      "Rise Against/This Is Rise Against/19 - Architects.m4a",
+      "Rise Against/This Is Rise Against/20 - Paper Wings.m4a",
+      "Rise Against/This Is Rise Against/21 - The Dirt Whispered.m4a",
+      "Rise Against/This Is Rise Against/22 - Ready To Fall.m4a",
+      "Rise Against/This Is Rise Against/23 - This Is Letting Go.m4a",
+      "Rise Against/This Is Rise Against/24 - Tragedy + Time.m4a",
+      "Rise Against/This Is Rise Against/25 - House On Fire.m4a",
+      "Rise Against/This Is Rise Against/26 - Black Masks & Gasoline.m4a",
+      "Rise Against/This Is Rise Against/27 - Survivor Guilt.m4a",
+      "Rise Against/This Is Rise Against/28 - Katy Bar the Door.m4a",
+      "Rise Against/This Is Rise Against/29 - Life Less Frightening.m4a",
+      "Rise Against/This Is Rise Against/32 - Living Undercover.m4a",
+      "Rise Against/This Is Rise Against/34 - Miracle - Ghost Note Symphonies.m4a",
+      "Rise Against/This Is Rise Against/35 - Forfeit.m4a",
+      "Rise Against/This Is Rise Against/37 - Dirt And Roses.m4a",
+      "Rise Against/This Is Rise Against/38 - Nowhere Generation.m4a",
+      "Rise Against/This Is Rise Against/39 - Talking To Ourselves.m4a",
+      "Rise Against/This Is Rise Against/40 - Faint Resemblance - Ghost Note Symphonies.m4a",
+      "Rise Against/This Is Rise Against/43 - Blind.m4a",
+      "Rise Against/This Is Rise Against/44 - Far From Perfect - Ghost Note Symphonies.m4a",
+      "Rise Against/This Is Rise Against/45 - Ricochet.m4a",
+      "Rise Against/This Is Rise Against/46 - Broken Dreams, Inc.m4a",
+      "Rise Against/This Is Rise Against/47 - Blood To Bleed.m4a",
+      "Rise Against/This Is Rise Against/49 - Damage Is Done.m4a",
+      "Rise Against/This Is Rise Against/50 - Sudden Urge.m4a"
     ],
     "Minor Threat": [
       "Minor Threat/First Two Seven Inches/01 - Filler.m4a"
@@ -5409,6 +5449,7 @@
       "Pennywise/Pennywise (2005 Remaster)/14 - Bro Hymn - 2005 Remaster.m4a",
       "Pennywise/Pennywise/01 - Wouldn't It Be Nice.m4a",
       "Pennywise/Reason To Believe/10 - It's Not Enough To Believe.m4a",
+      "Pennywise/Singles/Same Old Story - 2005 Remaster.m4a",
       "Pennywise/Straight Ahead/10 - Alien.m4a",
       "Pennywise/Unknown Road (2005 Remaster)/02 - Homesick - 2005 Remaster.m4a"
     ],
@@ -5746,5 +5787,21 @@
     ]
   },
   "total_artists": 356,
-  "total_tracks": 4314
+  "total_tracks": 4355,
+  "artist_modtimes": {
+    "Rise Against": "2026-12-20 20:03:35",
+    "3 Doors Down": "2026-12-20 20:21:19",
+    "Pennywise": "2026-12-20 20:33:22"
+  },
+  "last_download": {
+    "artists": [
+      "Pennywise"
+    ],
+    "files": [
+      "Pennywise/Singles/Same Old Story - 2005 Remaster.m4a"
+    ],
+    "query": "https://open.spotify.com/track/0MzZh977KEwxcqgs7lPAGJ",
+    "count": 1,
+    "at": "2026-12-20 20:33:22"
+  }
 }
