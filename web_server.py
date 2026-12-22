@@ -46,7 +46,13 @@ from core.audio_cache import (
     get_cached_audio_path,
     invalidate_cached_audio,
 )
-from core.covers import COVERS_CACHE_DIR, get_or_fetch_cover
+from core.covers import (
+    COVERS_CACHE_DIR,
+    clear_album_covers_cache,
+    get_or_fetch_cover,
+    invalidate_cover_cache,
+    lookup_track_metadata,
+)
 from core.downloader import (
     _build_silent_startupinfo,
     download_and_upload,
@@ -58,6 +64,11 @@ from core.maintenance import (
     find_duplicate_artist_groups,
     merge_artist_folders,
     run_catalog_audit,
+)
+from core.track_ops import (
+    delete_track_from_drive,
+    inspect_track_metadata,
+    update_track_metadata_on_drive,
 )
 from core.playlists import (
     build_m3u8_content,
@@ -81,6 +92,10 @@ from core.playlists import (
 
 WEB_DIR = BUNDLE_DIR / "web" if (BUNDLE_DIR / "web").is_dir() else BASE_DIR / "web"
 ASSETS_DIR = BUNDLE_DIR / "assets" if (BUNDLE_DIR / "assets").is_dir() else BASE_DIR / "assets"
+FAVORITES_FILE = BASE_DIR / "favoritas.json"
+FAVORITES_PLAYLIST_FILENAME = "Favoritas.m3u8"
+PLAYLISTS_SUMMARY_CACHE_FILE = BASE_DIR / "playlists_cache.json"
+LAST_SESSION_FILE = BASE_DIR / "last_session.json"
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
 
@@ -106,11 +121,298 @@ _PLAYLIST_CONTENT_CACHE: dict[str, tuple[float, str]] = {}
 _PLAYLIST_CACHE_LOCK = threading.Lock()
 _PREFETCH_IN_FLIGHT: set[str] = set()
 _PREFETCH_LOCK = threading.Lock()
+_FAVORITES_LOCK = threading.Lock()
+_FAVORITES_SYNC_LOCK = threading.Lock()
+_LAST_SESSION_LOCK = threading.Lock()
 _ACTIVE_STREAM_PROCS: dict[str, set[subprocess.Popen]] = {}
 _ACTIVE_STREAM_LOCK = threading.Lock()
 
 job_manager = JobManager()
 _shutdown_callback: Callable[[], None] | None = None
+
+
+def load_last_session_store(session_path: Path = LAST_SESSION_FILE) -> dict | None:
+    """Carrega last_session.json (ultima musica, minutagem, volume, fila, shuffle/repeat)."""
+    with _LAST_SESSION_LOCK:
+        if not session_path.is_file():
+            return None
+        try:
+            raw = json.loads(session_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        return raw
+
+
+def _sanitize_session_queue(items: list) -> list[dict]:
+    cleaned: list[dict] = []
+    for entry in (items or [])[:500]:
+        if not isinstance(entry, dict):
+            continue
+        raw_path = normalize_rel_track_path(str(entry.get("path") or ""))
+        if not raw_path:
+            continue
+        parsed = parse_playlist_track_item(raw_path)
+        dur = entry.get("duration")
+        try:
+            dur_val = float(dur) if dur is not None and float(dur) > 0 else None
+        except (TypeError, ValueError):
+            dur_val = None
+        cleaned.append(
+            {
+                "path": parsed["path"],
+                "title": str(entry.get("title") or parsed["title"]),
+                "artist": str(entry.get("artist") or parsed["artist"]),
+                "album": str(entry.get("album") if entry.get("album") is not None else parsed["album"]),
+                "duration": dur_val,
+            }
+        )
+    return cleaned
+
+
+def save_last_session_store(payload: dict, session_path: Path = LAST_SESSION_FILE) -> dict:
+    """Salva last_session.json de forma atomica."""
+    clean_path = normalize_rel_track_path(str(payload.get("path") or ""))
+    try:
+        cur_time = max(0.0, float(payload.get("currentTime") or 0.0))
+    except (TypeError, ValueError):
+        cur_time = 0.0
+    try:
+        duration = max(0.0, float(payload.get("duration") or 0.0))
+    except (TypeError, ValueError):
+        duration = 0.0
+    try:
+        volume = min(1.0, max(0.0, float(payload.get("volume", 0.85))))
+    except (TypeError, ValueError):
+        volume = 0.85
+    repeat_mode = str(payload.get("repeat") or "off").strip().lower()
+    if repeat_mode not in {"off", "all", "one"}:
+        repeat_mode = "off"
+
+    queue_list = _sanitize_session_queue(payload.get("queue") or [])
+    orig_queue_list = _sanitize_session_queue(payload.get("originalQueue") or [])
+    try:
+        queue_idx = int(payload.get("queueIndex", -1))
+    except (TypeError, ValueError):
+        queue_idx = -1
+    if queue_list:
+        queue_idx = max(0, min(queue_idx, len(queue_list) - 1))
+    else:
+        queue_idx = -1
+
+    try:
+        updated_at = int(payload.get("updatedAt") or int(time.time() * 1000))
+    except (TypeError, ValueError):
+        updated_at = int(time.time() * 1000)
+
+    normalized = {
+        "path": clean_path,
+        "title": str(payload.get("title") or ""),
+        "artist": str(payload.get("artist") or ""),
+        "album": str(payload.get("album") or ""),
+        "coverUrl": str(payload.get("coverUrl") or ""),
+        "currentTime": round(cur_time, 3),
+        "duration": round(duration, 3),
+        "volume": round(volume, 4),
+        "shuffle": bool(payload.get("shuffle", False)),
+        "repeat": repeat_mode,
+        "queue": queue_list,
+        "originalQueue": orig_queue_list,
+        "queueIndex": queue_idx,
+        "queueLabel": str(payload.get("queueLabel") or ""),
+        "updatedAt": updated_at,
+        "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+
+    with _LAST_SESSION_LOCK:
+        session_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = session_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(normalized, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, session_path)
+    return normalized
+
+
+def _is_favorites_playlist_name(filename: str) -> bool:
+    clean = str(filename or "").strip().lower()
+    return clean in {"favoritas.m3u8", "favoritas.m3u", "favoritas"}
+
+
+def load_favorites_store(fav_path: Path = FAVORITES_FILE) -> list[dict]:
+    """Carrega a lista persistente de Musicas Curtidas a partir de favoritas.json."""
+    with _FAVORITES_LOCK:
+        if not fav_path.is_file():
+            return []
+        try:
+            raw = json.loads(fav_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        items = raw.get("tracks") if isinstance(raw, dict) else raw
+        if not isinstance(items, list):
+            return []
+        normalized: list[dict] = []
+        seen: set[str] = set()
+        for entry in items:
+            if isinstance(entry, str):
+                parsed = parse_playlist_track_item(entry)
+                path = parsed["path"]
+                item = {**parsed, "added_at": 0}
+            elif isinstance(entry, dict) and entry.get("path"):
+                parsed = parse_playlist_track_item(str(entry["path"]))
+                path = parsed["path"]
+                item = {
+                    **parsed,
+                    "title": str(entry.get("title") or parsed["title"]),
+                    "artist": str(entry.get("artist") or parsed["artist"]),
+                    "album": str(entry.get("album") if entry.get("album") is not None else parsed["album"]),
+                    "added_at": int(entry.get("added_at") or entry.get("addedAt") or 0),
+                }
+            else:
+                continue
+            key = normalize_track_key(path)
+            if not path or key in seen:
+                continue
+            seen.add(key)
+            normalized.append(item)
+        return normalized
+
+
+def save_favorites_store(tracks: list[dict], fav_path: Path = FAVORITES_FILE) -> list[dict]:
+    """Salva favoritas.json de forma atomica."""
+    cleaned: list[dict] = []
+    seen: set[str] = set()
+    for entry in tracks:
+        raw_path = entry.get("path") if isinstance(entry, dict) else str(entry)
+        parsed = parse_playlist_track_item(str(raw_path or ""))
+        if not parsed["path"]:
+            continue
+        key = normalize_track_key(parsed["path"])
+        if key in seen:
+            continue
+        seen.add(key)
+        if isinstance(entry, dict):
+            cleaned.append(
+                {
+                    "path": parsed["path"],
+                    "m3u_line": parsed["m3u_line"],
+                    "title": str(entry.get("title") or parsed["title"]),
+                    "artist": str(entry.get("artist") or parsed["artist"]),
+                    "album": str(entry.get("album") if entry.get("album") is not None else parsed["album"]),
+                    "filename": parsed["filename"],
+                    "ext": parsed["ext"],
+                    "added_at": int(entry.get("added_at") or entry.get("addedAt") or int(time.time() * 1000)),
+                }
+            )
+        else:
+            cleaned.append({**parsed, "added_at": int(time.time() * 1000)})
+
+    payload = {
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "count": len(cleaned),
+        "tracks": cleaned,
+    }
+    with _FAVORITES_LOCK:
+        fav_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = fav_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, fav_path)
+    return cleaned
+
+
+def _build_favorites_m3u8(tracks: list[dict]) -> tuple[str, list[str]]:
+    lines = [to_musicolet_rel_path(t["path"]) for t in tracks if t.get("path")]
+    artists = sorted(
+        {a for a in (extract_artist_from_track_line(l) for l in lines) if a},
+        key=sort_key_alpha,
+    )
+    return build_m3u8_content(artists, lines), artists
+
+
+def sync_favorites_m3u8_to_drive(
+    tracks: list[dict],
+    remote: str | None = None,
+    config: dict | None = None,
+    background: bool = True,
+) -> None:
+    """Sincroniza Favoritas.m3u8 com gdrive:Músicas/Playlists/ e atualiza o cache de playlists."""
+    cfg = config if config is not None else load_config()
+    rem = remote if remote is not None else load_remote(cfg)
+    content, _ = _build_favorites_m3u8(tracks)
+    _update_cached_playlist_after_write(rem, None, FAVORITES_PLAYLIST_FILENAME, content)
+
+    def _do_upload() -> None:
+        with _FAVORITES_SYNC_LOCK:
+            try:
+                write_and_upload_playlist(
+                    filename=FAVORITES_PLAYLIST_FILENAME,
+                    content=content,
+                    remote=rem,
+                    config=cfg,
+                    save_local=False,
+                )
+            except Exception:
+                pass
+
+    if background:
+        threading.Thread(target=_do_upload, name="sync-favorites-m3u8", daemon=True).start()
+    else:
+        _do_upload()
+
+
+def _update_favorites_on_track_change(
+    old_path: str,
+    new_item: dict | None,
+    fav_path: Path = FAVORITES_FILE,
+) -> bool:
+    """Atualiza ou remove uma faixa em favoritas.json quando ela e renomeada/editada/apagada."""
+    tracks = load_favorites_store(fav_path)
+    if not tracks:
+        return False
+    old_key = normalize_track_key(old_path)
+    changed = False
+    updated: list[dict] = []
+    for t in tracks:
+        if normalize_track_key(t["path"]) == old_key:
+            changed = True
+            if new_item is not None:
+                updated.append({**t, **new_item})
+        else:
+            updated.append(t)
+    if changed:
+        saved = save_favorites_store(updated, fav_path)
+        sync_favorites_m3u8_to_drive(saved, background=True)
+    return changed
+
+
+def load_playlists_summary_disk_cache(cache_path: Path = PLAYLISTS_SUMMARY_CACHE_FILE) -> dict | None:
+    if not cache_path.is_file():
+        return None
+    try:
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and isinstance(raw.get("playlists"), list):
+            return raw
+    except (OSError, json.JSONDecodeError):
+        pass
+    return None
+
+
+def save_playlists_summary_disk_cache(
+    remote: str,
+    summaries: list[dict],
+    cache_path: Path = PLAYLISTS_SUMMARY_CACHE_FILE,
+) -> None:
+    payload = {
+        "remote": f"{remote}/Playlists",
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "playlists": summaries,
+    }
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = cache_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
 
 
 def invalidate_drive_read_caches() -> None:
@@ -489,6 +791,61 @@ class AuditRequest(BaseModel):
     inspect_tags: bool = False
 
 
+class FavoriteToggleRequest(BaseModel):
+    path: str
+    title: str = ""
+    artist: str = ""
+    album: str = ""
+
+
+class FavoriteReplaceRequest(BaseModel):
+    tracks: list[str] = Field(default_factory=list)
+
+
+class FavoriteMergeRequest(BaseModel):
+    tracks: list[dict] = Field(default_factory=list)
+
+
+class PlaylistAddTrackRequest(BaseModel):
+    path: str
+
+
+class TrackEditMetadataRequest(BaseModel):
+    rel_path: str
+    title: str = ""
+    artist: str = ""
+    album_artist: str = ""
+    album: str = ""
+    year: str = ""
+    track: int | None = None
+    new_filename: str = ""
+    auto_fix: bool = False
+    fetch_cover: bool = True
+    organize_folder: bool = False
+
+
+class TrackDeleteRequest(BaseModel):
+    rel_path: str
+
+
+class LastSessionRequest(BaseModel):
+    path: str = ""
+    title: str = ""
+    artist: str = ""
+    album: str = ""
+    coverUrl: str = ""
+    currentTime: float = 0.0
+    duration: float = 0.0
+    volume: float = 0.85
+    shuffle: bool = False
+    repeat: str = "off"
+    queue: list[dict] = Field(default_factory=list)
+    originalQueue: list[dict] = Field(default_factory=list)
+    queueIndex: int = -1
+    queueLabel: str = ""
+    updatedAt: int = 0
+
+
 def create_app(port: int = DEFAULT_PORT) -> FastAPI:
     app = FastAPI(title="Music Fetcher Studio", version="2.0.0")
 
@@ -559,6 +916,31 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
 
         threading.Thread(target=_delayed_exit, daemon=True).start()
         return {"ok": True, "message": "Servidor encerrando..."}
+
+    # --- Last Playback Session Persistence (last_session.json) ---
+
+    @app.get("/api/session/last")
+    def api_get_last_session():
+        data = load_last_session_store(LAST_SESSION_FILE)
+        return {
+            "available": bool(data and data.get("path")),
+            "session": data,
+        }
+
+    @app.post("/api/session/last")
+    def api_save_last_session(req: LastSessionRequest):
+        saved = save_last_session_store(req.model_dump(), LAST_SESSION_FILE)
+        return {"ok": True, "session": saved}
+
+    @app.delete("/api/session/last")
+    def api_clear_last_session():
+        with _LAST_SESSION_LOCK:
+            try:
+                if LAST_SESSION_FILE.is_file():
+                    LAST_SESSION_FILE.unlink()
+            except OSError:
+                pass
+        return {"ok": True}
 
     # --- Catalog & Drive ---
 
@@ -680,6 +1062,214 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         items = [parse_playlist_track_item(p) for p in chosen]
         return {"genre": clean_genre, "total": len(pool), "items": items}
 
+    @app.get("/api/catalog/albums/random")
+    def api_random_catalog_albums(limit: int = Query(default=10, ge=1, le=50)):
+        cache = load_catalog_cache(CATALOG_CACHE_FILE)
+        tracks_by_artist = (cache or {}).get("tracks_by_artist") or {}
+        if not tracks_by_artist:
+            return {"albums": []}
+
+        album_buckets: dict[tuple[str, str], list[str]] = {}
+        for artist, tracks in tracks_by_artist.items():
+            for rel in tracks:
+                clean = normalize_rel_track_path(rel)
+                if not clean or not clean.lower().endswith(AUDIO_EXTENSIONS):
+                    continue
+                parts = clean.split("/")
+                if len(parts) < 3:
+                    continue
+                alb_name = "/".join(parts[1:-1]).strip()
+                if not alb_name or alb_name.lower() in {"singles", "(faixas soltas na raiz)"}:
+                    continue
+                album_buckets.setdefault((artist, alb_name), []).append(clean)
+
+        if not album_buckets:
+            return {"albums": []}
+
+        keys = list(album_buckets.keys())
+        chosen_keys = random.sample(keys, min(limit, len(keys)))
+        albums_out = []
+        for artist, alb_name in chosen_keys:
+            raw_tracks = sorted(album_buckets[(artist, alb_name)], key=lambda p: p.casefold())
+            parsed_tracks = [parse_playlist_track_item(p) for p in raw_tracks]
+            albums_out.append(
+                {
+                    "artist": artist,
+                    "album": alb_name,
+                    "track_count": len(parsed_tracks),
+                    "tracks": parsed_tracks,
+                }
+            )
+        return {"albums": albums_out}
+
+    @app.get("/api/catalog/track/metadata")
+    def api_inspect_track_metadata(path: str = Query(..., min_length=1)):
+        try:
+            return inspect_track_metadata(path, cache_dir=AUDIO_CACHE_DIR)
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err))
+
+    @app.get("/api/catalog/track/lookup")
+    def api_lookup_track_metadata(
+        artist: str = Query(default=""),
+        title: str = Query(..., min_length=1),
+    ):
+        found = lookup_track_metadata(artist.strip(), title.strip(), download_cover=False)
+        if not found:
+            raise HTTPException(status_code=404, detail="Nenhum metadado oficial encontrado no Deezer/iTunes.")
+        return found
+
+    @app.post("/api/catalog/track/edit")
+    def api_edit_track_metadata(req: TrackEditMetadataRequest):
+        config = load_config()
+        remote = load_remote(config)
+
+        def _task(log_cb):
+            res = update_track_metadata_on_drive(
+                rel_path=req.rel_path,
+                remote=remote,
+                config=config,
+                title=req.title,
+                artist=req.artist,
+                album_artist=req.album_artist,
+                album=req.album,
+                year=req.year,
+                track=req.track,
+                new_filename=req.new_filename,
+                auto_fix=req.auto_fix,
+                fetch_cover=req.fetch_cover,
+                organize_folder=req.organize_folder,
+                audio_cache_dir=AUDIO_CACHE_DIR,
+                catalog_cache_path=CATALOG_CACHE_FILE,
+                log_cb=log_cb,
+            )
+            with _STREAM_SIZE_LOCK:
+                _STREAM_SIZE_CACHE.pop(f"{remote}/{res['old_path']}", None)
+                _STREAM_SIZE_CACHE.pop(f"{remote}/{res['new_path']}", None)
+            if res.get("artist") and res.get("album"):
+                invalidate_cover_cache(res["artist"], res["album"], cache_dir=COVERS_CACHE_DIR)
+            _update_favorites_on_track_change(
+                res["old_path"],
+                {
+                    "path": res["new_path"],
+                    "m3u_line": to_musicolet_rel_path(res["new_path"]),
+                    "title": res["title"],
+                    "artist": res["artist"],
+                    "album": res["album"],
+                    "filename": Path(res["new_path"]).name,
+                },
+                fav_path=FAVORITES_FILE,
+            )
+            return res
+
+        job_id = job_manager.start_job("edit_track_metadata", _task)
+        return {"job_id": job_id}
+
+    @app.post("/api/catalog/track/delete")
+    def api_delete_track(req: TrackDeleteRequest):
+        config = load_config()
+        remote = load_remote(config)
+        try:
+            res = delete_track_from_drive(
+                rel_path=req.rel_path,
+                remote=remote,
+                audio_cache_dir=AUDIO_CACHE_DIR,
+                catalog_cache_path=CATALOG_CACHE_FILE,
+            )
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err))
+        except RcloneError as err:
+            raise HTTPException(status_code=502, detail=err.message)
+
+        with _STREAM_SIZE_LOCK:
+            _STREAM_SIZE_CACHE.pop(f"{remote}/{res['deleted_path']}", None)
+        _update_favorites_on_track_change(res["deleted_path"], None, fav_path=FAVORITES_FILE)
+        return res
+
+    # --- Persistent Liked Songs (Musicas Curtidas) ---
+
+    @app.get("/api/favorites")
+    def api_get_favorites():
+        tracks = load_favorites_store(FAVORITES_FILE)
+        if not tracks and not FAVORITES_FILE.is_file():
+            # Se nao existe favoritas.json local, tenta importar Favoritas.m3u8 do Drive (se existir)
+            remote = load_remote()
+            try:
+                raw_m3u = _get_cached_remote_playlist_content(remote, FAVORITES_PLAYLIST_FILENAME, force_refresh=False)
+                parsed = parse_existing_playlist(raw_m3u, [])
+                imported = [parse_playlist_track_item(l) for l in parsed["existing_track_lines"]]
+                if imported:
+                    tracks = save_favorites_store(imported, FAVORITES_FILE)
+            except Exception:
+                pass
+        return {
+            "filename": FAVORITES_PLAYLIST_FILENAME,
+            "display_name": "Músicas Curtidas",
+            "count": len(tracks),
+            "tracks": tracks,
+            "mosaic_covers": build_playlist_mosaic_covers(tracks, limit=4),
+        }
+
+    @app.post("/api/favorites/toggle")
+    def api_toggle_favorite(req: FavoriteToggleRequest):
+        clean_path = normalize_rel_track_path(req.path)
+        if not clean_path:
+            raise HTTPException(status_code=400, detail="Caminho da faixa obrigatorio.")
+        tracks = load_favorites_store(FAVORITES_FILE)
+        key = normalize_track_key(clean_path)
+        existing_idx = next((i for i, t in enumerate(tracks) if normalize_track_key(t["path"]) == key), -1)
+
+        if existing_idx >= 0:
+            tracks.pop(existing_idx)
+            favorited = False
+        else:
+            parsed = parse_playlist_track_item(clean_path)
+            tracks.insert(
+                0,
+                {
+                    **parsed,
+                    "title": req.title.strip() or parsed["title"],
+                    "artist": req.artist.strip() or parsed["artist"],
+                    "album": req.album.strip() if req.album.strip() else parsed["album"],
+                    "added_at": int(time.time() * 1000),
+                },
+            )
+            favorited = True
+
+        saved = save_favorites_store(tracks, FAVORITES_FILE)
+        sync_favorites_m3u8_to_drive(saved, background=True)
+        return {
+            "ok": True,
+            "favorited": favorited,
+            "count": len(saved),
+            "tracks": saved,
+        }
+
+    @app.post("/api/favorites/merge")
+    def api_merge_favorites(req: FavoriteMergeRequest):
+        """Migra/mescla favoritas legadas do localStorage para favoritas.json + Favoritas.m3u8."""
+        current = load_favorites_store(FAVORITES_FILE)
+        before_len = len(current)
+        combined = list(current) + list(req.tracks)
+        saved = save_favorites_store(combined, FAVORITES_FILE)
+        if len(saved) != before_len:
+            sync_favorites_m3u8_to_drive(saved, background=True)
+        return {"ok": True, "count": len(saved), "tracks": saved}
+
+    @app.put("/api/favorites")
+    def api_replace_favorites(req: FavoriteReplaceRequest):
+        items = [parse_playlist_track_item(p) for p in req.tracks if normalize_rel_track_path(p)]
+        saved = save_favorites_store(items, FAVORITES_FILE)
+        sync_favorites_m3u8_to_drive(saved, background=True)
+        return {
+            "ok": True,
+            "filename": FAVORITES_PLAYLIST_FILENAME,
+            "display_name": "Músicas Curtidas",
+            "count": len(saved),
+            "tracks": saved,
+            "mosaic_covers": build_playlist_mosaic_covers(saved, limit=4),
+        }
+
     @app.get("/api/catalog/artist/{artist_name:path}")
     def api_get_artist_details(artist_name: str, live: bool = Query(default=False)):
         clean_artist = artist_name.strip("/")
@@ -751,14 +1341,21 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         clean_artist = artist.strip()
         if not clean_artist:
             raise HTTPException(status_code=404, detail="Artista nao informado.")
-        found = get_or_fetch_cover(clean_artist, album.strip(), cache_dir=COVERS_CACHE_DIR)
+        found = get_or_fetch_cover(
+            clean_artist,
+            album.strip(),
+            cache_dir=COVERS_CACHE_DIR,
+            remote=load_remote(),
+            audio_cache_dir=AUDIO_CACHE_DIR,
+            catalog_cache_path=CATALOG_CACHE_FILE,
+        )
         if not found:
             raise HTTPException(status_code=404, detail="Capa nao encontrada.")
         cover_path, mime = found
         return FileResponse(
             str(cover_path),
             media_type=mime,
-            headers={"Cache-Control": "public, max-age=86400"},
+            headers={"Cache-Control": "public, max-age=3600, must-revalidate"},
         )
 
     @app.api_route("/api/stream/prefetch", methods=["GET", "POST"])
@@ -1110,11 +1707,45 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         return {"remote": f"{remote}/Playlists", "playlists": playlists}
 
     @app.get("/api/playlists/summary")
-    def api_playlists_summary(refresh: bool = Query(default=False)):
+    def api_playlists_summary(
+        refresh: bool = False,
+        cache_only: bool = False,
+    ):
         remote = load_remote()
+        disk_cache = load_playlists_summary_disk_cache(PLAYLISTS_SUMMARY_CACHE_FILE)
+
+        if cache_only:
+            return {
+                "remote": f"{remote}/Playlists",
+                "playlists": (disk_cache or {}).get("playlists") or [],
+                "from_cache": True,
+                "stale": False,
+                "updated_at": (disk_cache or {}).get("updated_at"),
+                "error": None,
+            }
+
+        if not refresh and disk_cache and disk_cache.get("playlists"):
+            return {
+                "remote": f"{remote}/Playlists",
+                "playlists": disk_cache["playlists"],
+                "from_cache": True,
+                "stale": False,
+                "updated_at": disk_cache.get("updated_at"),
+                "error": None,
+            }
+
         try:
             filenames = _get_cached_remote_playlists(remote, force_refresh=refresh)
         except RcloneError as err:
+            if disk_cache and disk_cache.get("playlists"):
+                return {
+                    "remote": f"{remote}/Playlists",
+                    "playlists": disk_cache["playlists"],
+                    "from_cache": True,
+                    "stale": True,
+                    "updated_at": disk_cache.get("updated_at"),
+                    "error": err.message,
+                }
             raise HTTPException(status_code=502, detail=err.message)
 
         def _summarize_one(fname: str) -> dict:
@@ -1139,18 +1770,147 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                 }
 
         if not filenames:
-            return {"remote": f"{remote}/Playlists", "playlists": []}
+            save_playlists_summary_disk_cache(remote, [], PLAYLISTS_SUMMARY_CACHE_FILE)
+            return {
+                "remote": f"{remote}/Playlists",
+                "playlists": [],
+                "from_cache": False,
+                "stale": False,
+                "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "error": None,
+            }
 
         workers = min(6, len(filenames))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             summaries = list(pool.map(_summarize_one, filenames))
-        return {"remote": f"{remote}/Playlists", "playlists": summaries}
+        save_playlists_summary_disk_cache(remote, summaries, PLAYLISTS_SUMMARY_CACHE_FILE)
+        return {
+            "remote": f"{remote}/Playlists",
+            "playlists": summaries,
+            "from_cache": False,
+            "stale": False,
+            "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "error": None,
+        }
+
+    @app.post("/api/playlists/remote/{filename:path}/add-track")
+    def api_add_track_to_remote_playlist(filename: str, req: PlaylistAddTrackRequest):
+        clean_path = normalize_rel_track_path(req.path)
+        if not clean_path:
+            raise HTTPException(status_code=400, detail="Caminho da faixa obrigatorio.")
+
+        if _is_favorites_playlist_name(filename):
+            tracks = load_favorites_store(FAVORITES_FILE)
+            key = normalize_track_key(clean_path)
+            if any(normalize_track_key(t["path"]) == key for t in tracks):
+                return {
+                    "ok": True,
+                    "added": False,
+                    "already_exists": True,
+                    "filename": FAVORITES_PLAYLIST_FILENAME,
+                    "total_tracks": len(tracks),
+                }
+            tracks.insert(0, parse_playlist_track_item(clean_path))
+            saved = save_favorites_store(tracks, FAVORITES_FILE)
+            sync_favorites_m3u8_to_drive(saved, background=True)
+            return {
+                "ok": True,
+                "added": True,
+                "already_exists": False,
+                "filename": FAVORITES_PLAYLIST_FILENAME,
+                "total_tracks": len(saved),
+            }
+
+        config = load_config()
+        remote = load_remote(config)
+        try:
+            raw_content = _get_cached_remote_playlist_content(remote, filename, force_refresh=False)
+            parsed = parse_existing_playlist(raw_content, [])
+        except RcloneError as err:
+            raise HTTPException(status_code=502, detail=err.message)
+
+        new_key = normalize_track_key(clean_path)
+        if new_key in parsed["existing_track_keys"]:
+            return {
+                "ok": True,
+                "added": False,
+                "already_exists": True,
+                "filename": filename,
+                "total_tracks": len(parsed["existing_track_lines"]),
+            }
+
+        new_line = to_musicolet_rel_path(clean_path)
+        all_lines = list(parsed["existing_track_lines"]) + [new_line]
+        artists_set = set(parsed["matched_artists"]) | set(parsed["extra_artists"])
+        art = extract_artist_from_track_line(new_line)
+        if art:
+            artists_set.add(art)
+        all_artists = sorted(artists_set, key=sort_key_alpha)
+
+        target_filename = filename
+        if filename.lower().endswith(".m3u") and not filename.lower().endswith(".m3u8"):
+            target_filename = sanitize_playlist_filename(filename, force_m3u8=True)
+
+        updated_content = build_m3u8_content(
+            all_artists,
+            [new_line],
+            preserved_body_lines=parsed["preserved_body_lines"],
+            existing_track_keys=parsed["existing_track_keys"],
+        )
+        try:
+            write_and_upload_playlist(
+                filename=target_filename,
+                content=updated_content,
+                remote=remote,
+                config=config,
+                save_local=False,
+            )
+            _update_cached_playlist_after_write(remote, filename, target_filename, updated_content)
+        except RcloneError as err:
+            raise HTTPException(status_code=502, detail=err.message)
+
+        return {
+            "ok": True,
+            "added": True,
+            "already_exists": False,
+            "filename": target_filename,
+            "total_tracks": len(all_lines),
+        }
 
     @app.get("/api/playlists/remote/{filename:path}")
     def api_read_remote_playlist(filename: str, refresh: bool = Query(default=False)):
         remote = load_remote()
         cache = load_catalog_cache(CATALOG_CACHE_FILE)
         catalog_artists = (cache or {}).get("artists") or []
+
+        if _is_favorites_playlist_name(filename):
+            fav_tracks = load_favorites_store(FAVORITES_FILE)
+            raw_content, _ = _build_favorites_m3u8(fav_tracks)
+            parsed = parse_existing_playlist(raw_content, catalog_artists)
+            genre_cache = gl.load_genre_cache(gl.GENRE_CACHE_FILE)
+            counts = (cache or {}).get("counts") or {}
+            missing_enriched = [
+                {
+                    "name": art,
+                    "track_count": int(counts.get(art, 0)),
+                    "genres": gl.get_cached_entry(art, genre_cache).get("genres") or [],
+                    "country": gl.get_cached_entry(art, genre_cache).get("country") or "",
+                    "nacional": gl.get_cached_entry(art, genre_cache).get("nacional"),
+                }
+                for art in parsed["missing_artists"]
+            ]
+            return {
+                "filename": FAVORITES_PLAYLIST_FILENAME,
+                "display_name": "Músicas Curtidas",
+                "is_favorites": True,
+                "existing_track_count": len(fav_tracks),
+                "tracks": fav_tracks,
+                "mosaic_covers": build_playlist_mosaic_covers(fav_tracks, limit=4),
+                "matched_artists": parsed["matched_artists"],
+                "extra_artists": parsed["extra_artists"],
+                "missing_artists": missing_enriched,
+                "cola": format_artists_cola(parsed["matched_artists"] + parsed["extra_artists"]),
+            }
 
         try:
             raw_content = _get_cached_remote_playlist_content(remote, filename, force_refresh=refresh)
@@ -1226,6 +1986,10 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             target_filename = sanitize_playlist_filename(filename, force_m3u8=True)
 
         content = build_m3u8_content(all_artists, normalized_lines)
+        track_items = [parse_playlist_track_item(line) for line in normalized_lines]
+        is_fav_pl = _is_favorites_playlist_name(target_filename)
+        if is_fav_pl:
+            save_favorites_store(track_items, FAVORITES_FILE)
         try:
             saved = write_and_upload_playlist(
                 filename=target_filename,
@@ -1236,9 +2000,17 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             )
             _update_cached_playlist_after_write(remote, filename, target_filename, content)
         except RcloneError as err:
-            raise HTTPException(status_code=502, detail=err.message)
-
-        track_items = [parse_playlist_track_item(line) for line in normalized_lines]
+            if is_fav_pl:
+                _update_cached_playlist_after_write(remote, filename, target_filename, content)
+                saved = {
+                    "filename": target_filename,
+                    "remote_path": f"{remote}/Playlists/{target_filename}",
+                    "local_path": str(FAVORITES_FILE),
+                    "synced_drive": False,
+                    "sync_warning": err.message,
+                }
+            else:
+                raise HTTPException(status_code=502, detail=err.message)
         return {
             **saved,
             "total_tracks": len(track_items),

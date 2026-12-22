@@ -570,9 +570,10 @@ def parse_spotify_embed_html(html_text: str, kind: str) -> dict | None:
                         "artist": primary_artist or artist,
                         "artists_all": artist,
                         "title": title,
-                        "album": collection_name if kind == "album" else (collection_name or "Singles"),
-                        "year": year,
-                        "track_number": idx,
+                        # Nunca usar nome de playlist (ex: "This Is Pearl Jam") como album
+                        "album": collection_name if kind == "album" else "",
+                        "year": year if kind == "album" else "",
+                        "track_number": idx if kind == "album" else None,
                     }
                 )
     else:
@@ -594,7 +595,7 @@ def parse_spotify_embed_html(html_text: str, kind: str) -> dict | None:
                     "artist": primary_artist,
                     "artists_all": artist_all,
                     "title": title,
-                    "album": album_name or "Singles",
+                    "album": album_name,
                     "year": year,
                     "track_number": None,
                 }
@@ -677,6 +678,10 @@ def parse_spotify_page_meta_html(html_text: str, kind: str) -> dict | None:
     if not title:
         return None
 
+    if kind == "playlist":
+        # Pagina HTML de playlist sem __NEXT_DATA__ nao tem faixas individuais confiaveis
+        return None
+
     return {
         "kind": kind,
         "name": title,
@@ -685,7 +690,7 @@ def parse_spotify_page_meta_html(html_text: str, kind: str) -> dict | None:
                 "artist": artist,
                 "artists_all": artist,
                 "title": title,
-                "album": album or "Singles",
+                "album": album,
                 "year": year,
                 "track_number": None,
             }
@@ -751,6 +756,67 @@ def fetch_spotify_metadata_fallback(clean_url: str, timeout: float = 12.0) -> di
     )
 
 
+def enrich_track_for_fallback(tr: dict, collection_kind: str = "", collection_name: str = "") -> dict:
+    """
+    Enriquece metadados reais da faixa via Deezer / iTunes Search API:
+    - Garante que o titulo de playlist (ex: 'This Is Pearl Jam') NUNCA vire pasta de artista ou album.
+    - Retorna artist, album_artist, album, title, year, track, cover_bytes e cover_is_png.
+    """
+    from core.covers import is_likely_playlist_name, lookup_track_metadata
+
+    raw_artist = str(tr.get("artist") or "").strip()
+    raw_artists_all = str(tr.get("artists_all") or raw_artist).strip()
+    raw_title = str(tr.get("title") or "").strip()
+    raw_album = str(tr.get("album") or "").strip()
+    raw_year = str(tr.get("year") or "").strip()
+    raw_track = tr.get("track_number")
+
+    # Protecao contra nome da playlist vazando para artista ou album
+    if collection_kind == "playlist":
+        if raw_album and raw_album.casefold() == str(collection_name or "").casefold():
+            raw_album = ""
+        if raw_artist and raw_artist.casefold() == str(collection_name or "").casefold():
+            raw_artist = ""
+            raw_artists_all = ""
+    if is_likely_playlist_name(raw_artist):
+        raw_artist = ""
+        raw_artists_all = ""
+    if is_likely_playlist_name(raw_album, artist_hint=raw_artist):
+        raw_album = ""
+
+    api_meta = None
+    try:
+        api_meta = lookup_track_metadata(raw_artist, raw_title, download_cover=True)
+    except Exception:
+        api_meta = None
+
+    official_artist = (api_meta or {}).get("artist") or raw_artist or "Desconhecido"
+    official_album_artist = (api_meta or {}).get("album_artist") or official_artist
+    official_album = (api_meta or {}).get("album") or raw_album or "Singles"
+    official_title = (api_meta or {}).get("title") or raw_title
+    official_year = (api_meta or {}).get("year") or raw_year
+    official_track = (api_meta or {}).get("track") or (
+        int(raw_track) if isinstance(raw_track, int) and raw_track > 0 else None
+    )
+
+    # Ainda garante que album nao virou nome de playlist do artista
+    if is_likely_playlist_name(official_album, artist_hint=official_artist):
+        official_album = "Singles"
+
+    return {
+        "artist": official_artist,
+        "artists_all": raw_artists_all if raw_artists_all and not is_likely_playlist_name(raw_artists_all) else official_artist,
+        "album_artist": official_album_artist,
+        "album": official_album,
+        "title": official_title,
+        "year": official_year,
+        "track": official_track,
+        "cover_bytes": (api_meta or {}).get("cover_bytes"),
+        "cover_is_png": bool((api_meta or {}).get("cover_is_png")),
+        "metadata_source": (api_meta or {}).get("source") or "spotify",
+    }
+
+
 def download_spotify_via_ytdlp_fallback(
     clean_url: str,
     run_dir: Path,
@@ -758,34 +824,44 @@ def download_spotify_via_ytdlp_fallback(
     log_cb: Callable[[str], None] | None = None,
     single_output_template: str | None = None,
 ) -> list[Path]:
-    """Extrai titulo/artista da pagina do Spotify e baixa via yt-dlp como fallback ao spotdl."""
+    """Extrai titulo/artista da pagina do Spotify, enriquece via Deezer/iTunes e baixa via yt-dlp."""
     meta = fetch_spotify_metadata_fallback(clean_url)
     tracks = meta.get("tracks") or []
     if not tracks:
         raise RuntimeError("Nenhuma faixa encontrada nos metadados da pagina do Spotify.")
 
+    collection_kind = str(meta.get("kind") or "")
+    collection_name = str(meta.get("name") or "")
     audio_format = config.get("audio_format", "m4a")
     audio_bitrate = str(config.get("audio_bitrate", "256k")).upper()
     bitrate_arg = audio_bitrate if audio_bitrate.endswith("K") else "256K"
     subprocess_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 
     if log_cb:
-        label = meta.get("name") or clean_url
+        label = collection_name or clean_url
         log_cb(
             f"[FALLBACK] {len(tracks)} faixa(s) extraida(s) do Spotify ('{label}', fonte: {meta.get('source')}). "
-            f"Baixando via yt-dlp..."
+            f"Consultando metadados/capa (Deezer/iTunes) e baixando via yt-dlp..."
         )
 
     downloaded: list[Path] = []
     total = len(tracks)
     for idx, tr in enumerate(tracks, start=1):
-        artist = tr.get("artist") or ""
-        title = tr.get("title") or ""
-        album = tr.get("album") or "Singles"
-        year = tr.get("year") or ""
-        track_num = tr.get("track_number")
+        raw_artist = str(tr.get("artist") or "").strip()
+        raw_title = str(tr.get("title") or "").strip()
+        if not raw_title and not raw_artist:
+            continue
 
-        search_term = f"{artist} - {title}".strip(" -")
+        enriched = enrich_track_for_fallback(
+            tr,
+            collection_kind=collection_kind,
+            collection_name=collection_name,
+        )
+        artist = enriched["artist"]
+        album = enriched["album"]
+        title = enriched["title"] or raw_title
+
+        search_term = f"{raw_artist or artist} - {raw_title or title}".strip(" -")
         if not search_term:
             continue
         search_query = f"ytsearch1:{search_term} official audio"
@@ -795,17 +871,20 @@ def download_spotify_via_ytdlp_fallback(
             target_dir = Path(single_output_template).parent
             target_dir.mkdir(parents=True, exist_ok=True)
         else:
-            artist_seg = _sanitize_path_segment(artist or "Spotify Downloads")
-            album_label = f"{year} - {album}" if year and album and album != "Singles" else album
-            album_seg = _sanitize_path_segment(album_label or "Singles")
-            title_label = f"{int(track_num):02d} - {title}" if track_num else title
-            title_seg = _sanitize_path_segment(title_label, fallback=f"track_{idx}")
+            # Estrutura padrao do Drive: {Artist}/{Album}/{Title}.m4a (sanitizado p/ Windows/Android)
+            artist_seg = _sanitize_path_segment(artist, fallback="Desconhecido")
+            album_seg = _sanitize_path_segment(album, fallback="Singles")
+            title_seg = _sanitize_path_segment(title, fallback=f"track_{idx}")
             target_dir = run_dir / artist_seg / album_seg
             target_dir.mkdir(parents=True, exist_ok=True)
             out_tpl = str(target_dir / f"{title_seg}.%(ext)s")
 
         if log_cb:
-            log_cb(f"  [yt-dlp {idx}/{total}] Buscando: {search_term}")
+            cover_tag = " + capa" if enriched.get("cover_bytes") else ""
+            log_cb(
+                f"  [yt-dlp {idx}/{total}] {artist} / {album} / {title}"
+                f" ({enriched['metadata_source']}{cover_tag})"
+            )
 
         yt_logs: list[str] = []
         rc, after = run_ytdlp_with_403_retry(
@@ -814,8 +893,8 @@ def download_spotify_via_ytdlp_fallback(
             work_dir=run_dir,
             audio_format=audio_format,
             audio_bitrate=bitrate_arg,
-            add_metadata=True,
-            embed_thumbnail=True,
+            add_metadata=False,
+            embed_thumbnail=False,
             no_playlist=True,
             no_overwrites=True,
             env=subprocess_env,
@@ -827,13 +906,14 @@ def download_spotify_via_ytdlp_fallback(
             aplicar_metadados_fallback(
                 new_file,
                 {
-                    "artist": tr.get("artists_all") or artist,
-                    "album_artist": artist,
+                    "artist": enriched["artists_all"],
+                    "album_artist": enriched["album_artist"],
                     "album": album,
                     "title": title,
-                    "year": year,
-                    "track": track_num,
-                    "cover_bytes": None,
+                    "year": enriched["year"],
+                    "track": enriched["track"],
+                    "cover_bytes": enriched["cover_bytes"],
+                    "cover_is_png": enriched["cover_is_png"],
                 },
                 overwrite=True,
                 fetch_cover_if_missing=True,
@@ -989,11 +1069,31 @@ def aplicar_metadados_fallback(
         ext = caminho_novo.suffix.lower()
         if ext == ".m4a":
             m4a = MP4(caminho_novo)
+            if m4a.tags is None:
+                m4a.add_tags()
             changed = False
-            if album_artist and (overwrite or not (m4a.tags and m4a.tags.get("aART"))):
-                m4a["aART"] = [album_artist]
+            if meta_orig.get("title") and (overwrite or not m4a.tags.get("\xa9nam")):
+                m4a["\xa9nam"] = [str(meta_orig["title"])]
                 changed = True
-            if cover_bytes and (overwrite or not (m4a.tags and m4a.tags.get("covr"))):
+            if meta_orig.get("artist") and (overwrite or not m4a.tags.get("\xa9ART")):
+                m4a["\xa9ART"] = [str(meta_orig["artist"])]
+                changed = True
+            if album_artist and (overwrite or not m4a.tags.get("aART")):
+                m4a["aART"] = [str(album_artist)]
+                changed = True
+            if meta_orig.get("album") and (overwrite or not m4a.tags.get("\xa9alb")):
+                m4a["\xa9alb"] = [str(meta_orig["album"])]
+                changed = True
+            if meta_orig.get("year") and (overwrite or not m4a.tags.get("\xa9day")):
+                m4a["\xa9day"] = [str(meta_orig["year"])]
+                changed = True
+            if meta_orig.get("track") and (overwrite or not m4a.tags.get("trkn")):
+                try:
+                    m4a["trkn"] = [(int(meta_orig["track"]), 0)]
+                    changed = True
+                except (TypeError, ValueError):
+                    pass
+            if cover_bytes and (overwrite or not m4a.tags.get("covr")):
                 fmt = MP4Cover.FORMAT_PNG if cover_is_png else MP4Cover.FORMAT_JPEG
                 m4a["covr"] = [MP4Cover(cover_bytes, imageformat=fmt)]
                 changed = True

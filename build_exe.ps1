@@ -43,6 +43,7 @@ Write-Host "[2/2] Empacotando MusicFetcher.exe via PyInstaller..."
     --hidden-import "core.playlists" `
     --hidden-import "core.downloader" `
     --hidden-import "core.maintenance" `
+    --hidden-import "core.track_ops" `
     --hidden-import "core.jobs" `
     --hidden-import "genre_lookup" `
     "desktop_app.py"

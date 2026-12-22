@@ -48,6 +48,9 @@ playlists_m3u/
 cache_capas/
 cache_audio/
 window_state.json
+last_session.json
+favoritas.json
+playlists_cache.json
 lista.txt
 auditoria_catalogo.txt
 

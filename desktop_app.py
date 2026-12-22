@@ -98,6 +98,81 @@ def _get_windows_primary_work_area() -> tuple[int, int, int, int] | None:
     return None
 
 
+def _get_windows_all_monitors() -> list[tuple[int, int, int, int, bool]]:
+    """Lista todos os monitores ativos no Windows via Win32 EnumDisplayMonitors: (x, y, w, h, is_primary)."""
+    if os.name != "nt":
+        return []
+    try:
+        class _RECT(ctypes.Structure):
+            _fields_ = [
+                ("left", ctypes.c_long),
+                ("top", ctypes.c_long),
+                ("right", ctypes.c_long),
+                ("bottom", ctypes.c_long),
+            ]
+
+        class _MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.c_ulong),
+                ("rcMonitor", _RECT),
+                ("rcWork", _RECT),
+                ("dwFlags", ctypes.c_ulong),
+            ]
+
+        MONITORINFOF_PRIMARY = 0x00000001
+        monitors: list[tuple[int, int, int, int, bool]] = []
+        user32 = ctypes.windll.user32
+
+        MONITORENUMPROC = ctypes.WINFUNCTYPE(
+            ctypes.c_int,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.POINTER(_RECT),
+            ctypes.c_ssize_t,
+        )
+
+        def _cb(hmonitor, hdc, lprect, lparam):
+            info = _MONITORINFO()
+            info.cbSize = ctypes.sizeof(_MONITORINFO)
+            if user32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):
+                r = info.rcWork
+                w = int(r.right - r.left)
+                h = int(r.bottom - r.top)
+                if w > 0 and h > 0:
+                    monitors.append(
+                        (int(r.left), int(r.top), w, h, bool(info.dwFlags & MONITORINFOF_PRIMARY))
+                    )
+            return 1
+
+        enum_proc = MONITORENUMPROC(_cb)
+        user32.EnumDisplayMonitors(0, 0, enum_proc, 0)
+        return monitors
+    except Exception:
+        return []
+
+
+def get_all_screen_rects(screens=None) -> list[tuple[int, int, int, int]]:
+    """Retorna lista de (x, y, width, height) de todos os monitores ativos."""
+    rects: list[tuple[int, int, int, int]] = []
+    if screens:
+        for s in screens:
+            r = _screen_to_rect(s)
+            if r is not None:
+                rects.append(r)
+    if rects:
+        return rects
+
+    win_monitors = _get_windows_all_monitors()
+    if win_monitors:
+        return [(x, y, w, h) for (x, y, w, h, _) in win_monitors]
+
+    win_primary = _get_windows_primary_work_area()
+    if win_primary is not None:
+        return [win_primary]
+
+    return [(0, 0, 1920, 1080)]
+
+
 def get_primary_screen_rect(screens=None) -> tuple[int, int, int, int]:
     """Retorna (x, y, width, height) do monitor principal em pixels logicos."""
     rects: list[tuple[int, int, int, int]] = []
@@ -112,6 +187,14 @@ def get_primary_screen_rect(screens=None) -> tuple[int, int, int, int]:
             return r
     if rects:
         return rects[0]
+
+    win_monitors = _get_windows_all_monitors()
+    for x, y, w, h, is_primary in win_monitors:
+        if is_primary:
+            return (x, y, w, h)
+    if win_monitors:
+        x, y, w, h, _ = win_monitors[0]
+        return (x, y, w, h)
 
     win_rect = _get_windows_primary_work_area()
     if win_rect is not None:
@@ -140,15 +223,7 @@ def compute_centered_window_state(screens=None) -> dict:
 
 def is_rect_visible_on_screens(x: int, y: int, width: int, height: int, screens=None) -> bool:
     """Garante que a barra de titulo da janela esteja visivel em algum monitor conectado."""
-    rects: list[tuple[int, int, int, int]] = []
-    if screens:
-        for s in screens:
-            r = _screen_to_rect(s)
-            if r is not None:
-                rects.append(r)
-    if not rects:
-        rects = [get_primary_screen_rect(None)]
-
+    rects = get_all_screen_rects(screens)
     for sx, sy, sw, sh in rects:
         overlap_x = min(x + width, sx + sw) - max(x, sx)
         overlap_y = min(y + min(height, 80), sy + sh) - max(y, sy)
@@ -176,6 +251,8 @@ def load_window_state(state_path: Path = WINDOW_STATE_FILE, screens=None) -> dic
 
         if not is_rect_visible_on_screens(x, y, width, height, screens):
             mon_x, mon_y, mon_w, mon_h = get_primary_screen_rect(screens)
+            width = min(width, max(MIN_WINDOW_WIDTH, mon_w - 40)) if mon_w > MIN_WINDOW_WIDTH else min(width, mon_w)
+            height = min(height, max(MIN_WINDOW_HEIGHT, mon_h - 60)) if mon_h > MIN_WINDOW_HEIGHT else min(height, mon_h)
             x = int(mon_x + max(0, (mon_w - width) // 2))
             y = int(mon_y + max(0, (mon_h - height) // 2))
 
@@ -223,6 +300,78 @@ def _is_native_window_state(window, state_name: str) -> bool | None:
         return str(ws).lower() == state_name.lower()
     except Exception:
         return None
+
+
+def _read_native_restore_bounds(window) -> tuple[int, int, int, int] | None:
+    """Le RestoreBounds nativo no Windows (WinForms) para capturar monitor/posicao exata mesmo maximizado."""
+    try:
+        native = getattr(window, "native", None)
+        if native is None:
+            return None
+        rb = getattr(native, "RestoreBounds", None)
+        if rb is None:
+            return None
+        rx, ry = int(rb.X), int(rb.Y)
+        rw, rh = int(rb.Width), int(rb.Height)
+        if rx > -10000 and ry > -10000 and rw >= MIN_WINDOW_WIDTH and rh >= MIN_WINDOW_HEIGHT:
+            return (rx, ry, rw, rh)
+    except Exception:
+        pass
+    return None
+
+
+def _read_native_current_monitor_rect(window) -> tuple[int, int, int, int] | None:
+    """Retorna (x, y, width, height) do monitor onde a janela nativa esta atualmente."""
+    try:
+        native = getattr(window, "native", None)
+        if native is None:
+            return None
+        loc = getattr(native, "Location", None)
+        size = getattr(native, "Size", None)
+        if loc is None or size is None:
+            return None
+        cx = int(loc.X) + max(1, int(size.Width) // 2)
+        cy = int(loc.Y) + max(1, int(size.Height) // 2)
+        for sx, sy, sw, sh in get_all_screen_rects(None):
+            if sx <= cx < sx + sw and sy <= cy < sy + sh:
+                return (sx, sy, sw, sh)
+    except Exception:
+        pass
+    return None
+
+
+def _sync_tracked_from_window_before_save(window, tracked: dict, flags: dict) -> None:
+    """Sincroniza tracked com bounds reais (inclusive em outro monitor quando maximizado)."""
+    native_max = _is_native_window_state(window, "Maximized")
+    native_min = _is_native_window_state(window, "Minimized")
+    if native_max is True:
+        tracked["maximized"] = True
+    elif native_max is False and native_min is not True:
+        tracked["maximized"] = False
+
+    if tracked["maximized"]:
+        rb = _read_native_restore_bounds(window)
+        if rb is not None:
+            tracked["x"], tracked["y"], tracked["width"], tracked["height"] = rb
+        # Garante que se a janela maximizada foi movida para outro monitor (ex: Win+Shift+Seta),
+        # as coordenadas salvas pertencam ao monitor atual.
+        cur_mon = _read_native_current_monitor_rect(window)
+        if cur_mon is not None:
+            sx, sy, sw, sh = cur_mon
+            if not (sx <= tracked["x"] + 100 <= sx + sw and sy <= tracked["y"] + 40 <= sy + sh):
+                tracked["x"] = int(sx + max(0, (sw - tracked["width"]) // 2))
+                tracked["y"] = int(sy + max(0, (sh - tracked["height"]) // 2))
+    elif not flags["minimized"] and native_min is not True:
+        try:
+            wx, wy = int(window.x), int(window.y)
+            ww, wh = int(window.width), int(window.height)
+            if wx > -10000 and wy > -10000 and ww >= MIN_WINDOW_WIDTH and wh >= MIN_WINDOW_HEIGHT:
+                tracked["x"] = wx
+                tracked["y"] = wy
+                tracked["width"] = ww
+                tracked["height"] = wh
+        except Exception:
+            pass
 
 
 def attach_window_state_persistence(
@@ -304,6 +453,7 @@ def attach_window_state_persistence(
         with lock:
             tracked["maximized"] = True
             flags["minimized"] = False
+            _sync_tracked_from_window_before_save(window, tracked, flags)
         _flush_now()
 
     def _on_minimized():
@@ -314,37 +464,12 @@ def attach_window_state_persistence(
         with lock:
             tracked["maximized"] = False
             flags["minimized"] = False
-            try:
-                wx, wy = int(window.x), int(window.y)
-                ww, wh = int(window.width), int(window.height)
-                if wx > -10000 and wy > -10000 and ww >= MIN_WINDOW_WIDTH and wh >= MIN_WINDOW_HEIGHT:
-                    tracked["x"] = wx
-                    tracked["y"] = wy
-                    tracked["width"] = ww
-                    tracked["height"] = wh
-            except Exception:
-                pass
+            _sync_tracked_from_window_before_save(window, tracked, flags)
         _flush_now()
 
     def _on_closing():
-        native_max = _is_native_window_state(window, "Maximized")
-        native_min = _is_native_window_state(window, "Minimized")
         with lock:
-            if native_max is True:
-                tracked["maximized"] = True
-            elif native_max is False and native_min is not True:
-                tracked["maximized"] = False
-            if not tracked["maximized"] and not flags["minimized"] and native_min is not True:
-                try:
-                    wx, wy = int(window.x), int(window.y)
-                    ww, wh = int(window.width), int(window.height)
-                    if wx > -10000 and wy > -10000 and ww >= MIN_WINDOW_WIDTH and wh >= MIN_WINDOW_HEIGHT:
-                        tracked["x"] = wx
-                        tracked["y"] = wy
-                        tracked["width"] = ww
-                        tracked["height"] = wh
-                except Exception:
-                    pass
+            _sync_tracked_from_window_before_save(window, tracked, flags)
         _flush_now()
 
     events = getattr(window, "events", None)
@@ -356,6 +481,7 @@ def attach_window_state_persistence(
             ("minimized", _on_minimized),
             ("restored", _on_restored),
             ("closing", _on_closing),
+            ("closed", _on_closing),
         ):
             try:
                 ev = getattr(events, ev_name, None)
@@ -509,8 +635,9 @@ def launch_desktop_or_browser(
         try:
             import webview
 
-            screens = getattr(webview, "screens", None)
+            screens = getattr(webview, "screens", None) or None
             win_state = load_window_state(WINDOW_STATE_FILE, screens=screens)
+            want_maximized = bool(win_state["maximized"])
 
             create_kwargs: dict = {
                 "width": win_state["width"],
@@ -524,11 +651,12 @@ def launch_desktop_or_browser(
                     create_kwargs["x"] = win_state["x"]
                     create_kwargs["y"] = win_state["y"]
                 if "maximized" in cw_sig.parameters:
-                    create_kwargs["maximized"] = bool(win_state["maximized"])
+                    # Cria primeiro na posicao exata do monitor salvo; maximiza no evento shown
+                    create_kwargs["maximized"] = False
             except (ValueError, TypeError):
                 create_kwargs["x"] = win_state["x"]
                 create_kwargs["y"] = win_state["y"]
-                create_kwargs["maximized"] = bool(win_state["maximized"])
+                create_kwargs["maximized"] = False
 
             window = webview.create_window(
                 WINDOW_TITLE,
@@ -537,18 +665,28 @@ def launch_desktop_or_browser(
             )
             attach_window_state_persistence(window, win_state, WINDOW_STATE_FILE)
 
-            if icon_path is not None and os.name == "nt":
-                def _on_shown():
+            def _on_shown():
+                # Garante posicionamento no monitor exato salvo antes de maximizar
+                try:
+                    window.move(win_state["x"], win_state["y"])
+                except Exception:
+                    pass
+                if want_maximized:
+                    try:
+                        window.maximize()
+                    except Exception:
+                        pass
+                if icon_path is not None and os.name == "nt":
                     threading.Thread(
                         target=apply_windows_window_icon,
                         args=(WINDOW_TITLE, icon_path),
                         daemon=True,
                     ).start()
 
-                try:
-                    window.events.shown += _on_shown
-                except Exception:
-                    _on_shown()
+            try:
+                window.events.shown += _on_shown
+            except Exception:
+                _on_shown()
 
             start_kwargs: dict = {}
             if icon_path is not None:

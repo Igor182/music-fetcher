@@ -79,6 +79,10 @@ class TestFastAPIBackend(unittest.TestCase):
         self.tmp_path = Path(self.tmpdir.name)
         self.catalog_cache = self.tmp_path / "catalogo_cache.json"
         self.genre_cache = self.tmp_path / "artistas_generos.json"
+        self.favorites_file = self.tmp_path / "favoritas.json"
+        self.playlists_summary_cache = self.tmp_path / "playlists_cache.json"
+        self.last_session_file = self.tmp_path / "last_session.json"
+        self.audio_cache_dir = self.tmp_path / "cache_audio_default"
 
         save_catalog_cache(
             {
@@ -110,6 +114,10 @@ class TestFastAPIBackend(unittest.TestCase):
 
         self.patchers = [
             mock.patch.object(ws, "CATALOG_CACHE_FILE", self.catalog_cache),
+            mock.patch.object(ws, "FAVORITES_FILE", self.favorites_file),
+            mock.patch.object(ws, "PLAYLISTS_SUMMARY_CACHE_FILE", self.playlists_summary_cache),
+            mock.patch.object(ws, "LAST_SESSION_FILE", self.last_session_file),
+            mock.patch.object(ws, "AUDIO_CACHE_DIR", self.audio_cache_dir),
             mock.patch.object(gl, "GENRE_CACHE_FILE", self.genre_cache),
             mock.patch.object(ws, "get_lan_ip", return_value="192.168.1.50"),
         ]
@@ -261,8 +269,11 @@ class TestFastAPIBackend(unittest.TestCase):
     def test_gitignore_includes_window_state_and_cover_cache(self):
         gitignore = (ws.BASE_DIR / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("window_state.json", gitignore)
+        self.assertIn("last_session.json", gitignore)
         self.assertIn("cache_capas/", gitignore)
         self.assertIn("cache_audio/", gitignore)
+        self.assertIn("favoritas.json", gitignore)
+        self.assertIn("playlists_cache.json", gitignore)
 
     def test_desktop_window_state_persistence(self):
         import types
@@ -343,6 +354,57 @@ class TestFastAPIBackend(unittest.TestCase):
             {"x": 250, "y": 120, "width": 1400, "height": 910, "maximized": True},
         )
 
+        # Monitor secundario conectado (direita e esquerda com X negativo) preserva exatamente o monitor
+        left_monitor = types.SimpleNamespace(x=-1920, y=0, width=1920, height=1080)
+        desktop_app.save_window_state(
+            {"x": -1600, "y": 120, "width": 1320, "height": 860, "maximized": True},
+            state_file,
+        )
+        restored_left = desktop_app.load_window_state(state_file, screens=[primary, left_monitor])
+        self.assertEqual(restored_left["x"], -1600)
+        self.assertTrue(restored_left["maximized"])
+
+        # Se o monitor esquerdo for desconectado, recentraliza automaticamente no principal
+        recentered_after_unplug = desktop_app.load_window_state(state_file, screens=[primary])
+        self.assertEqual(recentered_after_unplug["x"], (1920 - 1320) // 2)
+        self.assertTrue(recentered_after_unplug["maximized"])
+
+        # Janela maximizada movida para monitor 2 (via RestoreBounds nativo) salva coordenadas do monitor 2
+        fake_native = types.SimpleNamespace(
+            WindowState="Maximized",
+            RestoreBounds=types.SimpleNamespace(X=2100, Y=110, Width=1360, Height=880),
+            Location=types.SimpleNamespace(X=1912, Y=-8),
+            Size=types.SimpleNamespace(Width=1936, Height=1096),
+        )
+        fake_win_m2 = types.SimpleNamespace(
+            x=1912,
+            y=-8,
+            width=1936,
+            height=1096,
+            events=types.SimpleNamespace(
+                moved=FakeEvent(),
+                resized=FakeEvent(),
+                maximized=FakeEvent(),
+                minimized=FakeEvent(),
+                restored=FakeEvent(),
+                closing=FakeEvent(),
+                closed=FakeEvent(),
+            ),
+            native=fake_native,
+        )
+        with mock.patch.object(
+            desktop_app, "get_all_screen_rects", return_value=[(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
+        ):
+            desktop_app.attach_window_state_persistence(
+                fake_win_m2,
+                {"x": 300, "y": 110, "width": 1320, "height": 860, "maximized": False},
+                state_path=state_file,
+                debounce_seconds=0,
+            )
+            fake_win_m2.events.closing.fire()
+        saved_m2 = desktop_app.load_window_state(state_file, screens=[primary, secondary])
+        self.assertEqual(saved_m2, {"x": 2100, "y": 110, "width": 1360, "height": 880, "maximized": True})
+
     def test_spotify_url_cleaning_parsing_and_ytdlp_fallback(self):
         from core import downloader as dl
 
@@ -360,21 +422,23 @@ class TestFastAPIBackend(unittest.TestCase):
             "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT",
         )
 
-        # Parsing do __NEXT_DATA__ da pagina embed de playlist
+        # Parsing do __NEXT_DATA__ da pagina embed de playlist (nunca coloca nome da playlist como album!)
         embed_playlist_html = (
             '<html><script id="__NEXT_DATA__" type="application/json">'
             '{"props":{"pageProps":{"state":{"data":{"entity":{'
-            '"name":"Punk Classics",'
+            '"name":"This Is Pearl Jam",'
             '"trackList":['
-            '{"title":"Dammit","subtitle":"blink-182"},'
+            '{"title":"Black","subtitle":"Pearl Jam"},'
             '{"title":"Basket Case","subtitle":"Green Day,\u00a0Billie Joe"}'
             ']}}}}}}</script></html>'
         )
         parsed_pl = dl.parse_spotify_embed_html(embed_playlist_html, "playlist")
         self.assertIsNotNone(parsed_pl)
-        self.assertEqual(parsed_pl["name"], "Punk Classics")
+        self.assertEqual(parsed_pl["name"], "This Is Pearl Jam")
         self.assertEqual(len(parsed_pl["tracks"]), 2)
-        self.assertEqual(parsed_pl["tracks"][0]["artist"], "blink-182")
+        self.assertEqual(parsed_pl["tracks"][0]["artist"], "Pearl Jam")
+        self.assertEqual(parsed_pl["tracks"][0]["album"], "")
+        self.assertIsNone(parsed_pl["tracks"][0]["track_number"])
         self.assertEqual(parsed_pl["tracks"][1]["artist"], "Green Day")
 
         # Parsing de meta tags OpenGraph para track
@@ -623,6 +687,105 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertIn("--rm-cache-dir", seen_cmds[1])
         self.assertTrue(any("403" in l and "RETRY" in l for l in logs))
 
+    def test_spotify_playlist_ytdlp_fallback_uses_deezer_itunes_metadata_and_album_folder(self):
+        from core import covers, downloader as dl
+        import corrigir_recentes_drive as crd
+
+        fake_jpeg = b"\xff\xd8\xff\xe0FAKE_HIGH_RES_COVER"
+        enriched_api = {
+            "artist": "Pearl Jam",
+            "album_artist": "Pearl Jam",
+            "album": "Ten",
+            "title": "Black",
+            "year": "1991",
+            "track": 5,
+            "cover_url": "https://cdn.example/ten_1000.jpg",
+            "cover_bytes": fake_jpeg,
+            "cover_is_png": False,
+            "source": "deezer",
+        }
+        fake_spotify_pl = {
+            "kind": "playlist",
+            "name": "This Is Pearl Jam",
+            "source": "spotify_embed",
+            "tracks": [
+                {
+                    "artist": "Pearl Jam",
+                    "artists_all": "Pearl Jam",
+                    "title": "Black",
+                    "album": "This Is Pearl Jam",
+                    "year": "",
+                    "track_number": 1,
+                }
+            ],
+        }
+        run_dir = self.tmp_path / "pl_fallback_run"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        applied_calls = []
+
+        def fake_ytdlp_retry(target, output_template, work_dir, **kwargs):
+            out_file = Path(output_template.replace("%(ext)s", "m4a"))
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            out_file.write_bytes(b"FAKE_M4A")
+            return 0, [out_file]
+
+        def fake_apply_meta(path_new, meta_orig, overwrite=False, fetch_cover_if_missing=False):
+            applied_calls.append((path_new, dict(meta_orig), overwrite, fetch_cover_if_missing))
+
+        with (
+            mock.patch.object(dl, "fetch_spotify_metadata_fallback", return_value=fake_spotify_pl),
+            mock.patch.object(covers, "lookup_track_metadata", return_value=enriched_api),
+            mock.patch.object(dl, "run_ytdlp_with_403_retry", side_effect=fake_ytdlp_retry),
+            mock.patch.object(dl, "aplicar_metadados_fallback", side_effect=fake_apply_meta),
+        ):
+            files = dl.download_spotify_via_ytdlp_fallback(
+                "https://open.spotify.com/playlist/37i9dQZF1DZ06evO0ENanq",
+                run_dir=run_dir,
+                config={"audio_format": "m4a", "audio_bitrate": "256k"},
+            )
+
+        self.assertEqual(len(files), 1)
+        rel_created = str(files[0].relative_to(run_dir)).replace("\\", "/")
+        self.assertEqual(rel_created, "Pearl Jam/Ten/Black.m4a")
+        self.assertNotIn("This Is", rel_created)
+
+        _, meta_written, overwrite_flag, _ = applied_calls[0]
+        self.assertEqual(meta_written["artist"], "Pearl Jam")
+        self.assertEqual(meta_written["album_artist"], "Pearl Jam")
+        self.assertEqual(meta_written["album"], "Ten")
+        self.assertEqual(meta_written["year"], "1991")
+        self.assertEqual(meta_written["track"], 5)
+        self.assertEqual(meta_written["cover_bytes"], fake_jpeg)
+        self.assertTrue(overwrite_flag)
+
+        # Verifica deteccao de pastas 'This Is ...' no script de correcao
+        detected = crd.detect_misorganized_folders(
+            {
+                "artists": ["Pearl Jam", "This Is Nirvana"],
+                "tracks_by_artist": {
+                    "Pearl Jam": ["Pearl Jam/This Is Pearl Jam/01 - Black.m4a"],
+                    "This Is Nirvana": ["This Is Nirvana/Singles/Smells.m4a"],
+                },
+            }
+        )
+        self.assertIn("Pearl Jam/This Is Pearl Jam", detected)
+        self.assertIn("This Is Nirvana", detected)
+
+        # 'This Is War' e album real de Thirty Seconds To Mars (nao deve ser tratado como playlist!)
+        self.assertFalse(covers.is_likely_playlist_name("This Is War", artist_hint="Thirty Seconds To Mars"))
+        self.assertTrue(covers.is_likely_playlist_name("This Is Pearl Jam", artist_hint="Pearl Jam"))
+        # Cover de outro artista (Iration) recebe penalidade forte contra o artista original
+        score_orig = covers._score_track_candidate(
+            "Tom Petty & The Heartbreakers", "Mary Jane's Last Dance", "Greatest Hits",
+            "Tom Petty and the Heartbreakers", "Mary Jane's Last Dance",
+        )
+        score_cover = covers._score_track_candidate(
+            "Iration", "Mary Jane's Last Dance", "Where It All Began",
+            "Tom Petty and the Heartbreakers", "Mary Jane's Last Dance",
+        )
+        self.assertGreater(score_orig, score_cover)
+        self.assertLess(score_cover, 0)
+
     def test_cover_cache_and_endpoint(self):
         from core import covers
         from fastapi import HTTPException
@@ -660,6 +823,99 @@ class TestFastAPIBackend(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 api_cover(artist="Banda Inexistente XYZ", album="")
             self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_embedded_cover_priority_and_strict_album_api_fallback(self):
+        from core import audio_cache as ac, covers
+        from mutagen.id3 import APIC, ID3
+
+        cover_dir = self.tmp_path / "cache_capas_embedded"
+        audio_dir = self.tmp_path / "cache_audio_embedded"
+        audio_dir.mkdir(parents=True, exist_ok=True)
+
+        # Cria um arquivo MP3 real com capa PNG embutida (frame APIC) dentro de cache_audio/
+        rel_mp3 = "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a"
+        # Usa um .mp3 no catalogo para testar extracao real de APIC via mutagen
+        mp3_rel = "Blink-182/1999 - Enema/01 - Dumpweed.mp3"
+        save_catalog_cache(
+            {
+                "remote": "gdrive:Músicas",
+                "updated_at": "2026-12-21 22:00:00",
+                "artists": ["Blink-182", "Nirvana"],
+                "counts": {"Blink-182": 1, "Nirvana": 1},
+                "tracks_by_artist": {
+                    "Blink-182": [mp3_rel],
+                    "Nirvana": [rel_mp3],
+                },
+                "total_artists": 2,
+                "total_tracks": 2,
+            },
+            self.catalog_cache,
+        )
+
+        fake_png = b"\x89PNG\r\n\x1a\n" + b"FAKE_EMBEDDED_PNG_COVER_DATA"
+        cached_mp3 = ac.make_audio_cache_path(mp3_rel, cache_dir=audio_dir)
+        cached_mp3.write_bytes(b"")
+        tags = ID3()
+        tags.add(APIC(encoding=3, mime="image/png", type=3, desc="Cover", data=fake_png))
+        tags.save(str(cached_mp3))
+
+        # 1. Prioriza capa embutida do arquivo sem consultar Deezer nem iTunes e salva em cache_capas/
+        with (
+            mock.patch.object(covers, "lookup_deezer_cover_url") as m_dz,
+            mock.patch.object(covers, "lookup_itunes_cover_url") as m_it,
+        ):
+            res = covers.get_or_fetch_cover(
+                "Blink-182",
+                "1999 - Enema",
+                cache_dir=cover_dir,
+                remote="gdrive:Músicas",
+                audio_cache_dir=audio_dir,
+                catalog_cache_path=self.catalog_cache,
+            )
+            self.assertIsNotNone(res)
+            saved_path, mime = res
+            self.assertEqual(mime, "image/png")
+            self.assertEqual(saved_path.read_bytes(), fake_png)
+            self.assertEqual(m_dz.call_count, 0)
+            self.assertEqual(m_it.call_count, 0)
+
+        # 2. Nunca retorna capa generica do artista/outro album quando nome do album nao bate na API
+        deezer_wrong_album = {
+            "data": [
+                {
+                    "title": "Greatest Hits Collection",
+                    "artist": {"name": "Blink-182"},
+                    "cover_big": "https://cdn.deezer.com/images/cover/wrong/500x500.jpg",
+                }
+            ]
+        }
+        with mock.patch.object(covers, "_http_get_json", return_value=deezer_wrong_album):
+            self.assertIsNone(covers.lookup_deezer_cover_url("Blink-182", "Enema of the State"))
+
+        itunes_wrong_album = {
+            "results": [
+                {
+                    "artistName": "Blink-182",
+                    "collectionName": "California",
+                    "artworkUrl100": "https://is1.mzstatic.com/image/wrong/100x100bb.jpg",
+                }
+            ]
+        }
+        with mock.patch.object(covers, "_http_get_json", return_value=itunes_wrong_album):
+            self.assertIsNone(covers.lookup_itunes_cover_url("Blink-182", "Dude Ranch"))
+
+        # 3. clear_album_covers_cache remove capas de albuns e .miss, preservando fotos de artistas
+        art_key = covers.make_cover_cache_key("Blink-182", "")
+        art_file = cover_dir / f"{art_key}.jpg"
+        art_file.write_bytes(b"\xff\xd8\xff\xe0ARTIST_PHOTO")
+        miss_file = cover_dir / f"{covers.make_cover_cache_key('Outro', 'Album')}.miss"
+        miss_file.write_text("miss\n", encoding="utf-8")
+
+        removed = covers.clear_album_covers_cache(cover_dir)
+        self.assertGreaterEqual(removed, 2)
+        self.assertTrue(art_file.is_file())
+        self.assertFalse(miss_file.exists())
+        self.assertFalse(saved_path.exists())
 
     def test_stream_endpoint_validation_and_rclone_cat(self):
         import os
@@ -1007,6 +1263,365 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertIn("playNextInQueue", js)
         self.assertIn("/api/stream/prefetch?path=", js)
         self.assertIn("prefetchNextInQueue", js)
+
+        # Novas secoes da Home, Musicas Curtidas persistente e menu de contexto
+        self.assertIn('id="home-mixes-grid"', html)
+        self.assertIn('id="home-albums-grid"', html)
+        self.assertIn('id="btn-home-playlists-retry"', html)
+        self.assertIn('id="track-context-menu"', html)
+        self.assertIn('id="add-to-playlist-modal"', html)
+        self.assertIn('id="edit-meta-modal"', html)
+        self.assertIn('id="delete-track-modal"', html)
+        self.assertIn(".liked-card", css)
+        self.assertIn(".context-menu", css)
+        self.assertIn(".home-artists-explore", css)
+        self.assertIn("/api/favorites", js)
+        self.assertIn("/api/catalog/albums/random", js)
+        self.assertIn("/api/catalog/track/edit", js)
+        self.assertIn("/api/catalog/track/delete", js)
+        self.assertIn("contextmenu", js)
+        self.assertIn("openTrackContextMenu", js)
+
+        # Fila de Reproducao (Queue) estilo Spotify
+        self.assertIn('id="mp-queue-btn"', html)
+        self.assertIn('id="queue-drawer"', html)
+        self.assertIn('id="queue-now-playing"', html)
+        self.assertIn('id="queue-up-next-list"', html)
+        self.assertIn('id="btn-queue-clear"', html)
+        self.assertIn('id="btn-queue-shuffle-next"', html)
+        self.assertIn('data-ctx-action="add-to-queue"', html)
+        self.assertIn(".queue-drawer.open", css)
+        self.assertIn(".mp-queue-btn.active", css)
+        self.assertIn("renderQueueDrawer", js)
+        self.assertIn("toggleQueueDrawer", js)
+        self.assertIn("addTrackToQueue", js)
+        self.assertIn("removeQueueItemAt", js)
+        self.assertIn("clearUpcomingQueue", js)
+
+        # Artista clicavel, Modo Tela Cheia ("Now Playing") e fila inteligente na busca
+        self.assertIn('id="mp-fullscreen-btn"', html)
+        self.assertIn('id="fs-player"', html)
+        self.assertIn('id="fs-cover"', html)
+        self.assertIn('id="fs-title"', html)
+        self.assertIn('id="fs-artist"', html)
+        self.assertIn('id="fs-seek"', html)
+        self.assertIn('id="btn-close-fs-player"', html)
+        self.assertIn(".artist-link", css)
+        self.assertIn(".fs-player.open", css)
+        self.assertIn("renderArtistLinkHtml", js)
+        self.assertIn("toggleFullscreenPlayer", js)
+        self.assertIn("playSearchTrackWithSmartQueue", js)
+        self.assertIn("/api/session/last", js)
+        self.assertIn("sendBeacon", js)
+        self.assertIn("pagehide", js)
+        self.assertIn("restoreSessionFromServer", js)
+        self.assertIn("buildSessionSnapshot", js)
+
+        # Grade de albuns do artista, pagina dedicada do album e link clicavel do album
+        self.assertIn('id="album-page-view"', html)
+        self.assertIn('id="album-hero"', html)
+        self.assertIn('id="album-tracks-list"', html)
+        self.assertIn('id="btn-album-play"', html)
+        self.assertIn('id="btn-album-shuffle"', html)
+        self.assertIn('id="btn-album-back"', html)
+        self.assertIn(".artist-albums-grid", css)
+        self.assertIn(".album-spotify-card", css)
+        self.assertIn(".album-link", css)
+        self.assertIn("music_fetcher_artist_albums_view", js)
+        self.assertIn("renderAlbumLinkHtml", js)
+        self.assertIn("openAlbumPage", js)
+        self.assertIn("renderAlbumPage", js)
+
+    def test_last_playback_session_persistence_endpoints(self):
+        api_get = _find_route_endpoint(self.app, "/api/session/last", "GET")
+        api_save = _find_route_endpoint(self.app, "/api/session/last", "POST")
+        api_clear = _find_route_endpoint(self.app, "/api/session/last", "DELETE")
+
+        # Inicialmente vazio
+        empty = api_get()
+        self.assertFalse(empty["available"])
+        self.assertIsNone(empty["session"])
+
+        # Salvar sessao completa (faixa, minutagem exata, volume, shuffle, repeat, fila)
+        saved_resp = api_save(
+            ws.LastSessionRequest(
+                path="Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a",
+                title="Smells Like Teen Spirit",
+                artist="Nirvana",
+                album="1991 - Nevermind",
+                coverUrl="/api/cover?artist=Nirvana&album=1991+-+Nevermind",
+                currentTime=142.75,
+                duration=301.2,
+                volume=0.62,
+                shuffle=True,
+                repeat="all",
+                queue=[
+                    {"path": "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a", "title": "Smells Like Teen Spirit", "artist": "Nirvana", "album": "1991 - Nevermind"},
+                    {"path": "Blink-182/1999 - Enema/01 - Dumpweed.m4a", "title": "Dumpweed", "artist": "Blink-182", "album": "1999 - Enema"},
+                ],
+                originalQueue=[
+                    {"path": "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a"},
+                    {"path": "Blink-182/1999 - Enema/01 - Dumpweed.m4a"},
+                ],
+                queueIndex=0,
+                queueLabel="Rock",
+                updatedAt=1700000000000,
+            )
+        )
+        self.assertTrue(saved_resp["ok"])
+        self.assertTrue(self.last_session_file.is_file())
+
+        # Recarregar do disco devolve exatamente onde parou
+        loaded = api_get()
+        self.assertTrue(loaded["available"])
+        sess = loaded["session"]
+        self.assertEqual(sess["path"], "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a")
+        self.assertAlmostEqual(sess["currentTime"], 142.75, places=2)
+        self.assertAlmostEqual(sess["duration"], 301.2, places=1)
+        self.assertAlmostEqual(sess["volume"], 0.62, places=2)
+        self.assertTrue(sess["shuffle"])
+        self.assertEqual(sess["repeat"], "all")
+        self.assertEqual(len(sess["queue"]), 2)
+        self.assertEqual(sess["queueIndex"], 0)
+        self.assertEqual(sess["queueLabel"], "Rock")
+
+        # DELETE limpa o arquivo
+        api_clear()
+        self.assertFalse(self.last_session_file.is_file())
+        self.assertFalse(api_get()["available"])
+
+    def test_persistent_favorites_playlist_and_resilient_summary_cache(self):
+        from core.catalog import RcloneError
+
+        api_get_favs = _find_route_endpoint(self.app, "/api/favorites", "GET")
+        api_toggle_fav = _find_route_endpoint(self.app, "/api/favorites/toggle", "POST")
+        api_merge_fav = _find_route_endpoint(self.app, "/api/favorites/merge", "POST")
+        api_replace_fav = _find_route_endpoint(self.app, "/api/favorites", "PUT")
+        api_read_pl = _find_route_endpoint(self.app, "/api/playlists/remote/{filename:path}", "GET")
+        api_save_pl = _find_route_endpoint(self.app, "/api/playlists/remote/{filename:path}/tracks", "PUT")
+        api_add_track = _find_route_endpoint(self.app, "/api/playlists/remote/{filename:path}/add-track", "POST")
+        api_summary = _find_route_endpoint(self.app, "/api/playlists/summary", "GET")
+
+        sync_calls = []
+
+        def fake_sync(tracks, remote=None, config=None, background=True):
+            sync_calls.append(len(tracks))
+
+        with (
+            mock.patch.object(ws, "sync_favorites_m3u8_to_drive", side_effect=fake_sync),
+            mock.patch.object(
+                ws,
+                "write_and_upload_playlist",
+                return_value={
+                    "filename": "Favoritas.m3u8",
+                    "remote_path": "gdrive:Músicas/Playlists/Favoritas.m3u8",
+                    "local_path": None,
+                },
+            ),
+        ):
+            # 1. Toggle adiciona em favoritas.json e dispara sync de Favoritas.m3u8
+            t1 = api_toggle_fav(
+                ws.FavoriteToggleRequest(
+                    path="Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a",
+                    title="Smells Like Teen Spirit",
+                    artist="Nirvana",
+                    album="1991 - Nevermind",
+                )
+            )
+            self.assertTrue(t1["favorited"])
+            self.assertEqual(t1["count"], 1)
+            self.assertTrue(self.favorites_file.is_file())
+            self.assertEqual(sync_calls[-1], 1)
+
+            # 2. Merge de favoritas legadas evita duplicatas
+            m1 = api_merge_fav(
+                ws.FavoriteMergeRequest(
+                    tracks=[
+                        {"path": "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a"},
+                        {"path": "Blink-182/1999 - Enema/01 - Dumpweed.m4a"},
+                    ]
+                )
+            )
+            self.assertEqual(m1["count"], 2)
+
+            # 3. Ler Favoritas.m3u8 retorna como playlist real estilo Spotify
+            fav_pl = api_read_pl("Favoritas.m3u8", refresh=False)
+            self.assertTrue(fav_pl.get("is_favorites"))
+            self.assertEqual(fav_pl["display_name"], "Músicas Curtidas")
+            self.assertEqual(len(fav_pl["tracks"]), 2)
+
+            # 4. Adicionar faixa via add-track em Favoritas.m3u8 e deduplicar
+            add1 = api_add_track("Favoritas.m3u8", ws.PlaylistAddTrackRequest(path="Charlie Brown Jr./1997 - Transpiracao/01 - Proibida.m4a"))
+            self.assertTrue(add1["added"])
+            self.assertEqual(add1["total_tracks"], 3)
+            add_dup = api_add_track("Favoritas.m3u8", ws.PlaylistAddTrackRequest(path="Charlie Brown Jr./1997 - Transpiracao/01 - Proibida.m4a"))
+            self.assertFalse(add_dup["added"])
+            self.assertTrue(add_dup["already_exists"])
+
+            # 5. Salvar tracks em Favoritas.m3u8 atualiza favoritas.json
+            save_fav = api_save_pl(
+                "Favoritas.m3u8",
+                ws.PlaylistSaveTracksRequest(tracks=["Blink-182/1999 - Enema/01 - Dumpweed.m4a"]),
+            )
+            self.assertEqual(save_fav["total_tracks"], 1)
+            self.assertEqual(api_get_favs()["count"], 1)
+
+            # 6. PUT /api/favorites e toggle removendo
+            rep = api_replace_fav(ws.FavoriteReplaceRequest(tracks=["Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a"]))
+            self.assertEqual(rep["count"], 1)
+            t_off = api_toggle_fav(ws.FavoriteToggleRequest(path="Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a"))
+            self.assertFalse(t_off["favorited"])
+            self.assertEqual(t_off["count"], 0)
+
+        # 7. add-track em playlist .m3u8 normal do Drive
+        existing_m3u = "#EXTM3U\n# ARTISTS: Nirvana\n../Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a\n"
+        uploaded_pl = {}
+
+        def fake_upload_pl(filename, content, remote, config, save_local=False):
+            uploaded_pl["filename"] = filename
+            uploaded_pl["content"] = content
+            return {"filename": filename, "remote_path": f"{remote}/Playlists/{filename}", "local_path": None}
+
+        with (
+            mock.patch.object(ws, "read_remote_playlist", return_value=existing_m3u),
+            mock.patch.object(ws, "write_and_upload_playlist", side_effect=fake_upload_pl),
+        ):
+            ws.invalidate_drive_read_caches()
+            add_reg = api_add_track("Rock.m3u8", ws.PlaylistAddTrackRequest(path="Blink-182/1999 - Enema/01 - Dumpweed.m4a"))
+            self.assertTrue(add_reg["added"])
+            self.assertEqual(add_reg["total_tracks"], 2)
+            self.assertIn("../Blink-182/1999 - Enema/01 - Dumpweed.m4a", uploaded_pl["content"])
+            add_reg_dup = api_add_track("Rock.m3u8", ws.PlaylistAddTrackRequest(path="Blink-182/1999 - Enema/01 - Dumpweed.m4a"))
+            self.assertTrue(add_reg_dup["already_exists"])
+
+        # 8. Cache local em disco de /api/playlists/summary + fallback stale quando Drive falha
+        ws.invalidate_drive_read_caches()
+        with (
+            mock.patch.object(ws, "list_remote_playlists", return_value=["Rock.m3u8"]),
+            mock.patch.object(ws, "read_remote_playlist", return_value=existing_m3u),
+        ):
+            fresh = api_summary(refresh=True, cache_only=False)
+            self.assertFalse(fresh["from_cache"])
+            self.assertEqual(len(fresh["playlists"]), 1)
+            self.assertTrue(self.playlists_summary_cache.is_file())
+
+        # cache_only=True devolve imediatamente do disco sem tocar no rclone
+        cached_only = api_summary(refresh=False, cache_only=True)
+        self.assertTrue(cached_only["from_cache"])
+        self.assertEqual(len(cached_only["playlists"]), 1)
+
+        # Quando Drive da erro no refresh, retorna stale=True com cache salvo
+        with mock.patch.object(ws, "list_remote_playlists", side_effect=RcloneError("Timeout no Drive")):
+            stale_res = api_summary(refresh=True, cache_only=False)
+            self.assertTrue(stale_res["from_cache"])
+            self.assertTrue(stale_res["stale"])
+            self.assertEqual(len(stale_res["playlists"]), 1)
+            self.assertIn("Timeout", stale_res["error"])
+
+    def test_random_albums_and_track_edit_delete_operations(self):
+        import types
+        from core import audio_cache as ac, track_ops
+        from core.catalog import load_catalog_cache
+
+        # 1. /api/catalog/albums/random exclui faixas soltas na raiz
+        api_random_albums = _find_route_endpoint(self.app, "/api/catalog/albums/random", "GET")
+        alb_res = api_random_albums(limit=10)
+        album_names = {a["album"] for a in alb_res["albums"]}
+        self.assertEqual(album_names, {"1999 - Enema", "1997 - Transpiracao", "1991 - Nevermind"})
+
+        # 2. /api/catalog/track/metadata e /api/catalog/track/lookup
+        api_meta = _find_route_endpoint(self.app, "/api/catalog/track/metadata", "GET")
+        m_info = api_meta(path="Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a")
+        self.assertEqual(m_info["artist"], "Nirvana")
+        self.assertEqual(m_info["album"], "Nevermind")
+        self.assertEqual(m_info["year"], "1991")
+        self.assertEqual(m_info["title"], "Smells Like Teen Spirit")
+
+        api_lookup = _find_route_endpoint(self.app, "/api/catalog/track/lookup", "GET")
+        with mock.patch.object(
+            ws,
+            "lookup_track_metadata",
+            return_value={"artist": "Nirvana", "album": "Nevermind", "title": "Smells Like Teen Spirit", "year": "1991"},
+        ):
+            lk = api_lookup(artist="Nirvana", title="Smells Like Teen Spirit")
+            self.assertEqual(lk["album"], "Nevermind")
+
+        # 3. Editar metadados + mover/renomear faixa atualiza catalogo_cache.json, favoritas.json e limpa cache_audio/
+        old_rel = "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a"
+        cached_audio = ac.make_audio_cache_path(old_rel, cache_dir=self.audio_cache_dir)
+        cached_audio.parent.mkdir(parents=True, exist_ok=True)
+        cached_audio.write_bytes(b"FAKE_AUDIO_BYTES")
+
+        ws.save_favorites_store([{"path": old_rel, "title": "Smells Like Teen Spirit", "artist": "Nirvana", "album": "1991 - Nevermind"}], self.favorites_file)
+
+        uploaded_targets = []
+
+        def fake_stream(cmd, env=None, log_cb=None, captured_out=None):
+            if cmd[:2] == ["rclone", "copyto"]:
+                uploaded_targets.append((cmd[2], cmd[3]))
+            return 0
+
+        api_edit = _find_route_endpoint(self.app, "/api/catalog/track/edit", "POST")
+        with (
+            mock.patch.object(track_ops, "run_streaming_subprocess", side_effect=fake_stream),
+            mock.patch.object(track_ops, "aplicar_metadados_fallback") as m_apply,
+            mock.patch.object(track_ops.subprocess, "run", return_value=types.SimpleNamespace(returncode=0, stdout="", stderr="")),
+            mock.patch.object(ws, "sync_favorites_m3u8_to_drive"),
+        ):
+            job_resp = api_edit(
+                ws.TrackEditMetadataRequest(
+                    rel_path=old_rel,
+                    title="Smells Like Teen Spirit (Remastered)",
+                    artist="Nirvana",
+                    album="Nevermind",
+                    year="1991",
+                    new_filename="01 - Smells Like Teen Spirit (Remastered).m4a",
+                    organize_folder=True,
+                )
+            )
+            for _ in range(50):
+                snap = ws.job_manager.get_job(job_resp["job_id"])
+                if snap["status"] != "running":
+                    break
+                time.sleep(0.02)
+
+        self.assertEqual(snap["status"], "done")
+        new_rel = snap["result"]["new_path"]
+        self.assertEqual(new_rel, "Nirvana/Nevermind/01 - Smells Like Teen Spirit (Remastered).m4a")
+        self.assertTrue(snap["result"]["moved"])
+        self.assertEqual(m_apply.call_count, 1)
+        self.assertFalse(cached_audio.exists())
+        self.assertTrue(any(dst.endswith(new_rel) for _, dst in uploaded_targets))
+
+        # catalogo_cache.json e favoritas.json refletem o novo caminho
+        cat_after_edit = load_catalog_cache(self.catalog_cache)
+        self.assertIn(new_rel, cat_after_edit["tracks_by_artist"]["Nirvana"])
+        self.assertNotIn(old_rel, cat_after_edit["tracks_by_artist"]["Nirvana"])
+        favs_after_edit = ws.load_favorites_store(self.favorites_file)
+        self.assertEqual([f["path"] for f in favs_after_edit], [new_rel])
+
+        # 4. Apagar faixa do Drive remove de cache_audio/, catalogo_cache.json e favoritas.json
+        cached_new = ac.make_audio_cache_path(new_rel, cache_dir=self.audio_cache_dir)
+        cached_new.write_bytes(b"NEW_AUDIO")
+
+        api_delete = _find_route_endpoint(self.app, "/api/catalog/track/delete", "POST")
+        with (
+            mock.patch.object(
+                track_ops.subprocess,
+                "run",
+                return_value=types.SimpleNamespace(returncode=0, stdout="", stderr=""),
+            ) as m_del_run,
+            mock.patch.object(ws, "sync_favorites_m3u8_to_drive"),
+        ):
+            del_res = api_delete(ws.TrackDeleteRequest(rel_path=new_rel))
+
+        self.assertTrue(del_res["ok"])
+        self.assertEqual(del_res["deleted_path"], new_rel)
+        self.assertIn("deletefile", m_del_run.call_args[0][0])
+        self.assertFalse(cached_new.exists())
+        cat_after_del = load_catalog_cache(self.catalog_cache)
+        self.assertNotIn(new_rel, cat_after_del["tracks_by_artist"]["Nirvana"])
+        self.assertEqual(ws.load_favorites_store(self.favorites_file), [])
 
 
 if __name__ == "__main__":

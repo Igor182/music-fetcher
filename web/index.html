@@ -133,32 +133,56 @@
             </div>
           </div>
 
-          <!-- Home Section 1: Suas Playlists -->
+          <!-- Home Section 1: Suas Playlists (com Músicas Curtidas fixada + cache resiliente) -->
           <div class="home-section">
             <div class="home-section-head">
-              <h2>Suas Playlists</h2>
-              <button type="button" class="btn btn-ghost btn-sm" data-home-go="playlists">Ver todas</button>
+              <div class="home-section-title-group">
+                <h2>Suas Playlists</h2>
+                <span class="home-sync-note hidden" id="home-playlists-status"></span>
+              </div>
+              <div class="mini-actions">
+                <button type="button" class="btn btn-secondary btn-xs hidden" id="btn-home-playlists-retry">Tentar novamente</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-home-go="playlists">Ver todas</button>
+              </div>
             </div>
             <div class="home-playlists-grid" id="home-playlists-grid">
-              <div class="home-empty-card muted">Carregando playlists do Google Drive...</div>
+              <div class="home-empty-card muted">Carregando playlists...</div>
             </div>
           </div>
 
-          <!-- Home Section 2: Suas Favoritas -->
-          <div class="home-section" id="home-favorites-section">
+          <!-- Home Section 2: Mix rápido do dia -->
+          <div class="home-section" id="home-mixes-section">
             <div class="home-section-head">
-              <h2>Suas Favoritas <span class="fav-heart-accent">♥</span></h2>
+              <h2>Mix rápido do dia</h2>
+            </div>
+            <div class="home-mixes-grid" id="home-mixes-grid"></div>
+          </div>
+
+          <!-- Home Section 3: Redescobrir álbuns -->
+          <div class="home-section" id="home-albums-section">
+            <div class="home-section-head">
+              <h2>Redescobrir álbuns</h2>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-home-shuffle-albums" title="Sortear outros álbuns">↻ Outros álbuns</button>
+            </div>
+            <div class="home-albums-grid" id="home-albums-grid">
+              <div class="home-empty-card muted">Carregando álbuns do catálogo...</div>
+            </div>
+          </div>
+
+          <!-- Home Section 4: Suas Favoritas (atalho rápido sincronizado com favoritas.json) -->
+          <div class="home-section hidden" id="home-favorites-section">
+            <div class="home-section-head">
+              <h2>Músicas Curtidas <span class="fav-heart-accent">♥</span></h2>
               <div class="mini-actions hidden" id="home-fav-actions">
                 <button type="button" class="btn btn-primary btn-sm" id="btn-home-play-favorites">▶ Tocar todas</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="btn-home-shuffle-favorites">🔀 Aleatório</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-home-open-favorites-pl">Abrir playlist</button>
               </div>
             </div>
-            <div class="home-recent-grid" id="home-favorites-grid">
-              <div class="home-empty-card muted">Clique no coração <strong>♡</strong> no mini player para favoritar suas músicas preferidas e fixá-las aqui.</div>
-            </div>
+            <div class="home-recent-grid" id="home-favorites-grid"></div>
           </div>
 
-          <!-- Home Section 3: Tocados recentemente -->
+          <!-- Home Section 5: Tocados recentemente -->
           <div class="home-section">
             <div class="home-section-head">
               <h2>Tocados recentemente</h2>
@@ -169,16 +193,16 @@
             </div>
           </div>
 
-          <!-- Home Section 4: Artistas em destaque / Aleatórios -->
+          <!-- Home Section 6: Explorar Artistas (grade rica multi-linha) -->
           <div class="home-section">
             <div class="home-section-head">
-              <h2>Artistas em destaque</h2>
+              <h2>Explorar Artistas</h2>
               <div class="mini-actions">
                 <button type="button" class="btn btn-ghost btn-sm" id="btn-home-shuffle-artists" title="Sortear novos artistas">↻ Embaralhar</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-home-go="catalog">Ver catálogo</button>
               </div>
             </div>
-            <div class="home-artists-grid" id="home-artists-grid">
+            <div class="home-artists-grid home-artists-explore" id="home-artists-grid">
               <div class="home-empty-card muted">Carregando artistas do catálogo...</div>
             </div>
           </div>
@@ -186,6 +210,57 @@
 
         <!-- TAB 1: CATALOGO & DRIVE -->
         <section class="tab-panel" id="tab-catalog">
+          <!-- Página Dedicada do Álbum (Estilo Spotify) -->
+          <div id="album-page-view" class="hidden">
+            <div class="album-spotify-card" id="album-spotify-card">
+              <div class="album-hero" id="album-hero">
+                <div class="album-hero-bg" id="album-hero-bg" aria-hidden="true"></div>
+                <div class="album-hero-content">
+                  <div class="cover-box album-hero-cover" id="album-hero-cover">
+                    <span class="cover-initials" id="album-hero-initials">♪</span>
+                    <img id="album-hero-img" alt="" decoding="async" />
+                  </div>
+                  <div class="album-hero-info">
+                    <div class="album-hero-eyebrow" id="album-hero-eyebrow">ÁLBUM</div>
+                    <h1 class="album-hero-title" id="album-page-title">Carregando álbum...</h1>
+                    <div class="album-hero-meta" id="album-page-meta"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="album-actions-bar">
+                <div class="album-actions-left">
+                  <button type="button" class="btn-album-play-big" id="btn-album-play" title="Tocar álbum em sequência" aria-label="Tocar álbum">
+                    <span id="btn-album-play-icon">▶</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary" id="btn-album-shuffle" title="Tocar álbum em modo aleatório">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                    Aleatório
+                  </button>
+                  <button type="button" class="btn btn-ghost" id="btn-album-fav-all" title="Curtir / descurtir faixas do álbum">
+                    <span id="btn-album-fav-icon">♡</span>
+                    <span id="btn-album-fav-label">Curtir álbum</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost" id="btn-album-queue-all" title="Adicionar todas as faixas do álbum à fila">
+                    ☰ Adicionar à fila
+                  </button>
+                </div>
+                <button type="button" class="btn btn-secondary" id="btn-album-back">← Voltar para o artista</button>
+              </div>
+
+              <div class="album-tracks-wrap">
+                <div class="album-tracks-head">
+                  <span>#</span>
+                  <span>Título</span>
+                  <span style="text-align:center;">♡</span>
+                  <span style="text-align:right;">Duração</span>
+                </div>
+                <div class="album-tracks-list" id="album-tracks-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="catalog-main-view">
           <header class="page-header">
             <div>
               <h1>Catálogo &amp; Google Drive</h1>
@@ -259,6 +334,7 @@
           </div>
 
           <div class="artist-list" id="catalog-artist-list"></div>
+          </div>
         </section>
 
         <!-- TAB 2: CRIADOR DE PLAYLISTS (.m3u8) -->
@@ -734,6 +810,288 @@
     </div>
   </div>
 
+  <!-- Modal: Adicionar à Playlist -->
+  <div class="modal-backdrop hidden" id="add-to-playlist-modal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <div>
+          <h3>Adicionar à Playlist</h3>
+          <p class="muted mono-small" id="add-to-pl-track-label"></p>
+        </div>
+        <button class="btn-icon" id="btn-close-add-to-pl-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="add-to-pl-list" id="add-to-pl-list">
+          <p class="muted">Carregando playlists...</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-cancel-add-to-pl-modal">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Arrumar Música / Editar Metadados -->
+  <div class="modal-backdrop hidden" id="edit-meta-modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Arrumar Música / Editar Metadados</h3>
+          <p class="muted mono-small" id="edit-meta-path"></p>
+        </div>
+        <button class="btn-icon" id="btn-close-edit-meta-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="row-between wrap-gap" style="margin-bottom: 14px;">
+          <span class="muted" style="font-size: 12.5px;">Ajuste manualmente ou preencha tags oficiais via Deezer / iTunes.</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-meta-autofill">✨ Corrigir via Deezer / iTunes</button>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label class="field-label">Título</label>
+            <input type="text" id="edit-meta-title" placeholder="Nome da música" />
+          </div>
+          <div>
+            <label class="field-label">Artista</label>
+            <input type="text" id="edit-meta-artist" placeholder="Nome do artista" />
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top: 10px;">
+          <div>
+            <label class="field-label">Artista do Álbum (album_artist)</label>
+            <input type="text" id="edit-meta-album-artist" placeholder="Artista do álbum" />
+          </div>
+          <div>
+            <label class="field-label">Álbum</label>
+            <input type="text" id="edit-meta-album" placeholder="Nome do álbum" />
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-top: 10px;">
+          <div>
+            <label class="field-label">Ano</label>
+            <input type="text" id="edit-meta-year" placeholder="Ex: 1991" />
+          </div>
+          <div>
+            <label class="field-label">Nº da Faixa</label>
+            <input type="text" id="edit-meta-track" placeholder="Ex: 3" />
+          </div>
+        </div>
+
+        <div style="margin-top: 10px;">
+          <label class="field-label">Nome do arquivo</label>
+          <input type="text" id="edit-meta-filename" placeholder="Ex: Alive.m4a" />
+        </div>
+
+        <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 8px;">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="edit-meta-fetch-cover" checked />
+            <span>Embutir capa oficial em alta resolução (Deezer / iTunes) se necessário</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="edit-meta-organize-folder" />
+            <span>Mover para a pasta <code>{Artista}/{Álbum}/</code> no Google Drive</span>
+          </label>
+        </div>
+
+        <div class="live-log-panel hidden" id="edit-meta-job-panel" style="margin-top: 14px;">
+          <div class="live-log-header">
+            <span id="edit-meta-job-title">Salvando metadados...</span>
+          </div>
+          <pre class="console-box" id="edit-meta-job-log"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-cancel-edit-meta">Fechar</button>
+        <button class="btn btn-primary" id="btn-save-edit-meta">Salvar no Drive</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmar Exclusão no Drive -->
+  <div class="modal-backdrop hidden" id="delete-track-modal">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3>Apagar música do Drive</h3>
+        <button class="btn-icon" id="btn-close-delete-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom: 10px;">Tem certeza que deseja apagar permanentemente esta faixa do Google Drive e do cache local?</p>
+        <div class="delete-target-box">
+          <strong id="delete-track-title">Faixa</strong>
+          <div class="muted" id="delete-track-artist" style="font-size: 12.5px;">Artista</div>
+          <div class="muted mono-small" id="delete-track-path" style="margin-top: 6px;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="btn-cancel-delete-track">Cancelar</button>
+        <button class="btn btn-danger" id="btn-confirm-delete-track">Apagar permanentemente</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Menu de Contexto (Botão Direito em Faixas — Estilo Spotify Desktop) -->
+  <div class="context-menu hidden" id="track-context-menu" role="menu" aria-label="Opções da faixa">
+    <div class="ctx-header">
+      <div class="ctx-track-title" id="ctx-track-title">Faixa</div>
+      <div class="ctx-track-artist" id="ctx-track-artist">Artista</div>
+    </div>
+    <button type="button" class="ctx-item" data-ctx-action="play" role="menuitem">
+      <span class="ctx-icon">▶</span>
+      <span>Tocar agora</span>
+    </button>
+    <button type="button" class="ctx-item" data-ctx-action="add-to-queue" role="menuitem">
+      <span class="ctx-icon">☰</span>
+      <span>Adicionar à fila</span>
+    </button>
+    <button type="button" class="ctx-item" data-ctx-action="favorite" role="menuitem">
+      <span class="ctx-icon" id="ctx-fav-icon">♡</span>
+      <span id="ctx-fav-label">Adicionar às Músicas Curtidas</span>
+    </button>
+    <button type="button" class="ctx-item" data-ctx-action="add-to-playlist" role="menuitem">
+      <span class="ctx-icon">＋</span>
+      <span>Adicionar à playlist...</span>
+    </button>
+    <div class="ctx-divider"></div>
+    <button type="button" class="ctx-item" data-ctx-action="edit-meta" role="menuitem">
+      <span class="ctx-icon">✎</span>
+      <span>Arrumar música / Editar metadados</span>
+    </button>
+    <button type="button" class="ctx-item" data-ctx-action="replace" role="menuitem">
+      <span class="ctx-icon">↻</span>
+      <span>Substituir faixa no Drive</span>
+    </button>
+    <div class="ctx-divider"></div>
+    <button type="button" class="ctx-item ctx-danger" data-ctx-action="delete" role="menuitem">
+      <span class="ctx-icon">🗑</span>
+      <span>Apagar música do Drive</span>
+    </button>
+  </div>
+
+  <!-- Overlay Modo Tela Cheia ("Now Playing" Estilo Spotify) -->
+  <div class="fs-player" id="fs-player" role="dialog" aria-modal="true" aria-label="Modo tela cheia Now Playing" aria-hidden="true">
+    <div class="fs-backdrop-wrap" aria-hidden="true">
+      <div class="fs-backdrop-gradient" id="fs-backdrop-gradient"></div>
+      <div class="fs-backdrop-img" id="fs-backdrop-img"></div>
+      <div class="fs-backdrop-scrim"></div>
+    </div>
+
+    <div class="fs-inner">
+      <div class="fs-topbar">
+        <div class="fs-source-wrap">
+          <span class="fs-eyebrow">TOCANDO AGORA</span>
+          <span class="fs-source-label" id="fs-source-label">Music Fetcher Studio</span>
+        </div>
+        <div class="fs-topbar-actions">
+          <button type="button" class="mp-icon-btn fs-top-btn" id="fs-queue-btn-top" title="Abrir fila de reprodução" aria-label="Abrir fila de reprodução">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="14" y2="12" />
+              <line x1="3" y1="18" x2="14" y2="18" />
+              <polygon points="17 11.5 22 15 17 18.5" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
+          <button type="button" class="mp-icon-btn fs-top-btn fs-close-btn" id="btn-close-fs-player" title="Recolher tela cheia (Esc)" aria-label="Recolher tela cheia">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="4 14 10 14 10 20" />
+              <polyline points="20 10 14 10 14 4" />
+              <line x1="14" y1="10" x2="21" y2="3" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="fs-stage">
+        <div class="cover-box fs-cover-box" id="fs-cover">
+          <span class="cover-initials" id="fs-cover-initials">♪</span>
+          <img id="fs-cover-img" alt="" decoding="async" />
+        </div>
+
+        <div class="fs-track-meta">
+          <h2 class="fs-title" id="fs-title">Nenhuma faixa selecionada</h2>
+          <div class="fs-artist-line" id="fs-artist">Escolha uma música para ouvir</div>
+          <div class="fs-album-line" id="fs-album"></div>
+        </div>
+
+        <div class="fs-progress-wrap">
+          <input type="range" class="mp-seek fs-seek" id="fs-seek" min="0" max="100" step="0.1" value="0" aria-label="Progresso da faixa em tela cheia" disabled />
+          <div class="fs-time-row">
+            <span class="mp-time" id="fs-current-time">0:00</span>
+            <span class="mp-time" id="fs-duration">--:--</span>
+          </div>
+        </div>
+
+        <div class="fs-controls-row">
+          <button type="button" class="mp-icon-btn mp-fav-btn fs-ctrl-btn" id="fs-fav-btn" title="Favoritar faixa" aria-label="Favoritar faixa" disabled>♡</button>
+
+          <button type="button" class="mp-icon-btn mp-mode-btn fs-ctrl-btn" id="fs-shuffle-btn" title="Aleatório: desativado" aria-label="Modo aleatório" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+          </button>
+
+          <button type="button" class="mp-icon-btn mp-nav-btn fs-ctrl-btn" id="fs-prev-btn" title="Faixa anterior" aria-label="Faixa anterior" disabled>⏮</button>
+
+          <button type="button" class="mp-play-btn fs-play-btn" id="fs-play-pause" title="Reproduzir / Pausar" aria-label="Reproduzir ou pausar" disabled>
+            <span id="fs-play-icon">▶</span>
+          </button>
+
+          <button type="button" class="mp-icon-btn mp-nav-btn fs-ctrl-btn" id="fs-next-btn" title="Próxima faixa" aria-label="Próxima faixa" disabled>⏭</button>
+
+          <button type="button" class="mp-icon-btn mp-mode-btn fs-ctrl-btn" id="fs-repeat-btn" title="Repetir: desativado" aria-label="Modo repetir" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+            <span class="mp-repeat-one-badge hidden" id="fs-repeat-one-badge">1</span>
+          </button>
+
+          <button type="button" class="mp-icon-btn mp-queue-btn fs-ctrl-btn" id="fs-queue-btn" title="Fila de reprodução" aria-label="Fila de reprodução" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="14" y2="12" />
+              <line x1="3" y1="18" x2="14" y2="18" />
+              <polygon points="17 11.5 22 15 17 18.5" fill="currentColor" stroke="none" />
+            </svg>
+            <span class="mp-queue-count hidden" id="fs-queue-count">0</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Painel Lateral Direito: Fila de Reprodução (Estilo Spotify Desktop) -->
+  <aside class="queue-drawer" id="queue-drawer" aria-label="Fila de reprodução" aria-hidden="true">
+    <div class="queue-drawer-header">
+      <div class="queue-drawer-title-wrap">
+        <h3>Fila de reprodução</h3>
+        <span class="queue-drawer-source muted" id="queue-drawer-source"></span>
+      </div>
+      <button type="button" class="btn-icon" id="btn-close-queue-drawer" title="Fechar fila (Esc)" aria-label="Fechar fila">&times;</button>
+    </div>
+
+    <div class="queue-drawer-body">
+      <div class="queue-section">
+        <div class="queue-section-head">
+          <span class="queue-section-label">Tocando agora</span>
+        </div>
+        <div id="queue-now-playing"></div>
+      </div>
+
+      <div class="queue-section">
+        <div class="queue-section-head">
+          <div class="queue-section-title-group">
+            <span class="queue-section-label" id="queue-up-next-label">A seguir na fila</span>
+            <span class="badge badge-accent hidden" id="queue-shuffle-pill">Aleatório</span>
+          </div>
+          <div class="queue-section-actions">
+            <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-queue-shuffle-next" title="Embaralhar próximas faixas da fila">Embaralhar</button>
+            <button type="button" class="btn btn-ghost btn-xs danger-text hidden" id="btn-queue-clear" title="Limpar próximas faixas da fila">Limpar fila</button>
+          </div>
+        </div>
+        <div class="queue-list" id="queue-up-next-list"></div>
+      </div>
+    </div>
+  </aside>
+
   <!-- Mini Player Sempre Visível no Rodapé -->
   <div class="mini-player is-idle" id="mini-player" role="region" aria-label="Reprodutor de prévia">
     <audio id="mini-player-audio" preload="none"></audio>
@@ -771,10 +1129,27 @@
     </div>
 
     <div class="mp-right">
+      <button type="button" class="mp-icon-btn mp-queue-btn" id="mp-queue-btn" title="Fila de reprodução" aria-label="Fila de reprodução" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="14" y2="12" />
+          <line x1="3" y1="18" x2="14" y2="18" />
+          <polygon points="17 11.5 22 15 17 18.5" fill="currentColor" stroke="none" />
+        </svg>
+        <span class="mp-queue-count hidden" id="mp-queue-count">0</span>
+      </button>
       <button type="button" class="mp-icon-btn" id="mp-mute-btn" title="Silenciar / Ativar som" aria-label="Volume">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
       </button>
       <input type="range" class="mp-volume" id="mp-volume" min="0" max="1" step="0.02" value="0.85" aria-label="Volume" />
+      <button type="button" class="mp-icon-btn mp-fs-btn" id="mp-fullscreen-btn" title="Modo tela cheia (Now Playing)" aria-label="Abrir modo tela cheia" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 3 21 3 21 9" />
+          <polyline points="9 21 3 21 3 15" />
+          <line x1="21" y1="3" x2="14" y2="10" />
+          <line x1="3" y1="21" x2="10" y2="14" />
+        </svg>
+      </button>
     </div>
   </div>
 
