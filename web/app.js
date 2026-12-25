@@ -124,7 +124,7 @@ const state = {
     queueOpen: false,
     fullscreenOpen: false,
     manualQueueCount: 0,
-    prefetchedPath: null,
+    prefetchedPaths: new Set(),
   },
 };
 
@@ -3717,7 +3717,6 @@ function setShuffleState(enabled, { rebuildQueue = true } = {}) {
         : 0;
     }
     state.player.manualQueueCount = 0;
-    state.player.prefetchedPath = null;
     prefetchNextInQueue();
   }
   updateShuffleRepeatUi();
@@ -4036,7 +4035,6 @@ function removeQueueItemAt(index) {
       state.player.originalQueue.splice(origIdx, 1);
     }
   }
-  state.player.prefetchedPath = null;
   prefetchNextInQueue();
   updateQueueNavButtons();
   updateMiniPlayerSubtitle();
@@ -4053,7 +4051,6 @@ function clearUpcomingQueue() {
   state.player.originalQueue = current ? [{ ...current }] : [];
   state.player.queueIndex = current ? 0 : -1;
   state.player.manualQueueCount = 0;
-  state.player.prefetchedPath = null;
   updateQueueNavButtons();
   updateMiniPlayerSubtitle();
   renderQueueDrawer();
@@ -4073,7 +4070,6 @@ function shuffleUpcomingQueue() {
   }
   state.player.queue = [...state.player.queue.slice(0, start), ...rest];
   state.player.manualQueueCount = 0;
-  state.player.prefetchedPath = null;
   prefetchNextInQueue();
   renderQueueDrawer();
   saveLastTrackState();
@@ -4123,7 +4119,6 @@ function addTrackToQueue(track, { silent = false } = {}) {
       : state.player.originalQueue.length;
   state.player.originalQueue.splice(origInsertAt, 0, { ...item });
 
-  state.player.prefetchedPath = null;
   prefetchNextInQueue();
   updateQueueNavButtons();
   updateMiniPlayerSubtitle();
@@ -4237,7 +4232,6 @@ async function playSearchTrackWithSmartQueue(targetTrack) {
     state.player.queueLabel = primaryGenre
       ? `Mix inteligente · ${formatGenreLabel(primaryGenre)}`
       : "Mix aleatório da busca";
-    state.player.prefetchedPath = null;
 
     updateQueueNavButtons();
     updateMiniPlayerSubtitle();
@@ -4511,6 +4505,10 @@ function applyRestoredSession(saved) {
   if (fsCurTime) fsCurTime.textContent = mpCurTime.textContent;
   if (fsDuration) fsDuration.textContent = mpDuration.textContent;
   syncTrackPlayButtons();
+
+  // Pré-aquece no cache local a faixa restaurada e as próximas da fila
+  requestTrackPrefetch(state.player.path);
+  prefetchNextInQueue(2);
 }
 
 function restoreLastTrackState() {
@@ -4799,7 +4797,6 @@ async function playPreviewTrack({ path, title, artist, album, duration = null },
   state.player.isSeeking = false;
   state.player.isSeekingAudio = false;
   state.player.pendingSeekTime = null;
-  state.player.prefetchedPath = null;
   state.player.isLoading = true;
 
   mpEl.classList.remove("is-idle");
@@ -4968,27 +4965,46 @@ function applyPendingSeekIfReady() {
   }
 }
 
-function prefetchNextInQueue() {
-  if (state.player.queueIndex < 0 || !state.player.queue.length) {
-    return;
-  }
-  let nextIdx = state.player.queueIndex + 1;
-  if (nextIdx >= state.player.queue.length) {
-    if (state.player.repeatMode === "all" && state.player.queue.length > 1) {
-      nextIdx = 0;
-    } else {
-      return;
-    }
-  }
-  const nextItem = state.player.queue[nextIdx];
-  if (!nextItem || !nextItem.path || nextItem.path === state.player.path) return;
-  if (state.player.prefetchedPath === nextItem.path) return;
+const PREFETCH_LOOKAHEAD = 3;
 
-  state.player.prefetchedPath = nextItem.path;
-  fetch(`/api/stream/prefetch?path=${encodeURIComponent(nextItem.path)}`, {
+function requestTrackPrefetch(trackPath) {
+  if (!trackPath) return;
+  if (state.player.prefetchedPaths.has(trackPath)) return;
+  if (state.player.prefetchedPaths.size >= 64) {
+    state.player.prefetchedPaths.clear();
+  }
+  state.player.prefetchedPaths.add(trackPath);
+  fetch(`/api/stream/prefetch?path=${encodeURIComponent(trackPath)}`, {
     method: "POST",
     keepalive: true,
-  }).catch(() => {});
+  }).catch(() => {
+    state.player.prefetchedPaths.delete(trackPath);
+  });
+}
+
+function prefetchNextInQueue(lookahead = PREFETCH_LOOKAHEAD) {
+  const queueLen = state.player.queue.length;
+  if (state.player.queueIndex < 0 || !queueLen) {
+    return;
+  }
+  const maxAhead = Math.min(Math.max(1, lookahead), Math.max(1, queueLen - 1));
+  const seen = new Set();
+  if (state.player.path) seen.add(state.player.path);
+
+  for (let offset = 1; offset <= maxAhead; offset += 1) {
+    let nextIdx = state.player.queueIndex + offset;
+    if (nextIdx >= queueLen) {
+      if (state.player.repeatMode === "all" && queueLen > 1) {
+        nextIdx = nextIdx % queueLen;
+      } else {
+        break;
+      }
+    }
+    const nextItem = state.player.queue[nextIdx];
+    if (!nextItem || !nextItem.path || seen.has(nextItem.path)) continue;
+    seen.add(nextItem.path);
+    requestTrackPrefetch(nextItem.path);
+  }
 }
 
 mpAudio.addEventListener("playing", () => {

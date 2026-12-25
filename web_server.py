@@ -121,6 +121,7 @@ _PLAYLIST_CONTENT_CACHE: dict[str, tuple[float, str]] = {}
 _PLAYLIST_CACHE_LOCK = threading.Lock()
 _PREFETCH_IN_FLIGHT: set[str] = set()
 _PREFETCH_LOCK = threading.Lock()
+_PREFETCH_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="audio-prefetch")
 _FAVORITES_LOCK = threading.Lock()
 _FAVORITES_SYNC_LOCK = threading.Lock()
 _LAST_SESSION_LOCK = threading.Lock()
@@ -1399,7 +1400,7 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                 with _PREFETCH_LOCK:
                     _PREFETCH_IN_FLIGHT.discard(flight_key)
 
-        threading.Thread(target=_bg_prefetch, name="audio-prefetch", daemon=True).start()
+        _PREFETCH_EXECUTOR.submit(_bg_prefetch)
         return {"ok": True, "cached": False, "status": "prefetching", "path": clean_rel}
 
     @app.api_route("/api/stream", methods=["GET", "HEAD"])

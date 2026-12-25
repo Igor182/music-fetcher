@@ -19,6 +19,17 @@ from core.downloader import _build_silent_startupinfo
 AUDIO_CACHE_DIR = BASE_DIR / "cache_audio"
 AUDIO_CACHE_MAX_BYTES = 1024 * 1024 * 1024  # 1 GB (1024 MB)
 RCLONE_CACHE_DOWNLOAD_TIMEOUT = 180.0
+RCLONE_CACHE_FAST_FLAGS = (
+    "--no-traverse",
+    "--no-check-dest",
+    "--ignore-times",
+    "--retries",
+    "2",
+    "--low-level-retries",
+    "3",
+    "--contimeout",
+    "15s",
+)
 STALE_PART_MAX_AGE_SECONDS = 3600.0
 
 _LOCK_GUARD = threading.Lock()
@@ -174,7 +185,7 @@ def get_audio_cache_stats(cache_dir: Path = AUDIO_CACHE_DIR) -> dict:
 
 def _download_remote_to_file(remote: str, clean_rel: str, dest_path: Path) -> None:
     remote_target = f"{remote}/{clean_rel}"
-    cmd = ["rclone", "copyto", remote_target, str(dest_path)]
+    cmd = ["rclone", "copyto", *RCLONE_CACHE_FAST_FLAGS, remote_target, str(dest_path)]
     try:
         res = subprocess.run(
             cmd,

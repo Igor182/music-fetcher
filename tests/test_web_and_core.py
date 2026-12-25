@@ -1623,6 +1623,29 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertNotIn(new_rel, cat_after_del["tracks_by_artist"]["Nirvana"])
         self.assertEqual(ws.load_favorites_store(self.favorites_file), [])
 
+    def test_audio_cache_fast_rclone_flags_and_multi_prefetch_frontend(self):
+        import types
+        from core import audio_cache as ac
+
+        dest = self.tmp_path / "sample.m4a"
+        with mock.patch.object(
+            ac.subprocess,
+            "run",
+            return_value=types.SimpleNamespace(returncode=0, stdout="", stderr=""),
+        ) as m_run:
+            ac._download_remote_to_file("gdrive:Músicas", "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a", dest)
+
+        cmd = m_run.call_args[0][0]
+        self.assertEqual(cmd[:2], ["rclone", "copyto"])
+        self.assertIn("--no-traverse", cmd)
+        self.assertIn("--no-check-dest", cmd)
+        self.assertIn("--ignore-times", cmd)
+        self.assertEqual(cmd[-1], str(dest))
+
+        app_js = (ws.WEB_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn("const PREFETCH_LOOKAHEAD = 3;", app_js)
+        self.assertIn("requestTrackPrefetch(state.player.path);", app_js)
+
 
 if __name__ == "__main__":
     unittest.main()
