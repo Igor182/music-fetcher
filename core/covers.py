@@ -728,8 +728,8 @@ def get_or_fetch_cover(
 
 TRACK_NOISE_SUFFIX_RE = re.compile(
     r"\s*(?:"
-    r"[-–—]\s*(?:\d{4}\s*)?(?:remaster(?:ed)?(?:\s*\d{4})?|radio\s+edit|album\s+version|single\s+version|mono|stereo|deluxe|bonus\s+track|explicit|clean).*$|"
-    r"[\(\[]\s*(?:\d{4}\s*)?(?:remaster(?:ed)?(?:\s*\d{4})?|official\s+(?:audio|video|lyric\s+video|music\s+video)|lyrics?|audio|hd|hq|feat\.?[^)\]]*|ft\.?[^)\]]*)\s*[\)\]]"
+    r"[-–—]\s*(?:\d{4}\s*)?(?:remaster(?:ed)?(?:\s*\d{4})?|radio\s+edit|album\s+version|single\s+version|mono|stereo|deluxe|bonus\s+track|explicit|clean|ao\s+vivo|live|ac[uú]stico|unplugged).*$|"
+    r"[\(\[]\s*(?:\d{4}\s*)?(?:remaster(?:ed)?(?:\s*\d{4})?|official\s+(?:audio|video|lyric\s+video|music\s+video)|music\s+video|videoclipe|clipe?\s*oficial|lyrics?|audio|hd|hq|ao\s+vivo[^)\]]*|live[^)\]]*|ac[uú]stico[^)\]]*|unplugged[^)\]]*|feat\.?[^)\]]*|ft\.?[^)\]]*)\s*[\)\]]"
     r")",
     re.IGNORECASE,
 )
@@ -1088,4 +1088,241 @@ def lookup_track_metadata(
                 )
 
     return meta
+
+
+# --- Resolucao e cache persistente de Ano de Lancamento de Albuns ---
+
+ALBUM_YEARS_CACHE_FILE = BASE_DIR / "album_years_cache.json"
+_ALBUM_YEARS_LOCK = threading.Lock()
+_YEAR_4_RE = re.compile(r"\b((?:19|20)\d{2})\b")
+
+
+def _is_loose_album_name(album: str) -> bool:
+    low = strip_accents(str(album or "")).lower().strip()
+    return not low or "faixas soltas" in low
+
+
+def _extract_year_from_string(text: str) -> str:
+    m = _YEAR_4_RE.search(str(text or ""))
+    if not m:
+        return ""
+    year = int(m.group(1))
+    if 1900 <= year <= 2099:
+        return str(year)
+    return ""
+
+
+def _make_album_year_key(artist: str, album: str) -> str:
+    a_key = normalize_artist_key(artist)
+    alb_key = normalize_artist_key(clean_album_for_search(album) or album)
+    return f"{a_key}|{alb_key}"
+
+
+def load_album_years_cache(cache_path: Path = ALBUM_YEARS_CACHE_FILE) -> dict[str, str]:
+    with _ALBUM_YEARS_LOCK:
+        if not cache_path.is_file():
+            return {}
+        try:
+            raw = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k): str(v) for k, v in raw.items() if isinstance(k, str)}
+
+
+def _save_album_year_entry(key: str, year: str, cache_path: Path = ALBUM_YEARS_CACHE_FILE) -> None:
+    if not key:
+        return
+    with _ALBUM_YEARS_LOCK:
+        data: dict[str, str] = {}
+        if cache_path.is_file():
+            try:
+                raw = json.loads(cache_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    data = {str(k): str(v) for k, v in raw.items() if isinstance(k, str)}
+            except (OSError, json.JSONDecodeError):
+                data = {}
+        data[key] = year
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, cache_path)
+        except OSError:
+            pass
+
+
+def get_cached_album_year(
+    artist: str,
+    album: str,
+    cache_path: Path = ALBUM_YEARS_CACHE_FILE,
+    preloaded: dict[str, str] | None = None,
+) -> str | None:
+    """Retorna ano ja conhecido (pasta ou cache em disco) sem fazer rede/rclone."""
+    clean_alb = str(album or "").strip()
+    if not clean_alb or _is_loose_album_name(clean_alb):
+        return ""
+    folder_year = _extract_year_from_string(clean_alb)
+    if folder_year:
+        return folder_year
+    key = _make_album_year_key(artist, clean_alb)
+    store = preloaded if preloaded is not None else load_album_years_cache(cache_path)
+    if key in store:
+        return store[key]
+    return None
+
+
+def extract_embedded_year_from_file(file_path: Path) -> str:
+    """Extrai o ano (4 digitos) das tags internas (MP4/ID3/FLAC/Vorbis) via mutagen."""
+    if not file_path or not file_path.is_file():
+        return ""
+    try:
+        import mutagen
+
+        audio = mutagen.File(str(file_path))
+        if audio is None or not getattr(audio, "tags", None):
+            return ""
+        tags = audio.tags
+        for tag_key in ("\xa9day", "TDRC", "TYER", "TDOR", "date", "DATE", "year", "YEAR", "WM/Year"):
+            val = tags.get(tag_key)
+            if not val:
+                continue
+            if isinstance(val, (list, tuple)):
+                val = val[0] if val else ""
+            year = _extract_year_from_string(str(val))
+            if year:
+                return year
+    except Exception:
+        pass
+    return ""
+
+
+def lookup_album_year_online(artist: str, album: str) -> str:
+    """Busca o ano oficial do album via iTunes Search API (com fallback Deezer)."""
+    clean_art = str(artist or "").strip()
+    clean_alb = clean_album_for_search(album)
+    if not clean_art or not clean_alb:
+        return ""
+
+    target_art_key = _artist_match_key(clean_art)
+
+    # 1. iTunes Search API (retorna releaseDate diretamente na busca de album)
+    q = f"{clean_art} {clean_alb}"
+    it_url = (
+        f"https://itunes.apple.com/search?term={urllib.parse.quote(q)}"
+        "&entity=album&limit=10"
+    )
+    it_data = _http_get_json(it_url)
+    it_items = (it_data or {}).get("results") or []
+    best_years: list[str] = []
+    for it in it_items:
+        if not isinstance(it, dict):
+            continue
+        it_art = _artist_match_key(it.get("artistName") or "")
+        it_alb = str(it.get("collectionName") or "")
+        if not _albums_match_strict(clean_alb, it_alb):
+            continue
+        if target_art_key and it_art and target_art_key not in it_art and it_art not in target_art_key:
+            continue
+        yr = _extract_year_from_string(it.get("releaseDate") or "")
+        if yr:
+            best_years.append(yr)
+    if best_years:
+        # Prefere o lancamento original mais antigo entre edicoes/remasters correspondentes
+        return min(best_years)
+
+    # 2. Fallback Deezer album search + /album/{id}
+    dz_url = f"https://api.deezer.com/search/album?q={urllib.parse.quote(q)}&limit=8"
+    dz_data = _http_get_json(dz_url)
+    dz_items = (dz_data or {}).get("data") or []
+    for it in dz_items:
+        if not isinstance(it, dict):
+            continue
+        it_art = _artist_match_key((it.get("artist") or {}).get("name") or "")
+        it_alb = str(it.get("title") or "")
+        if not _albums_match_strict(clean_alb, it_alb):
+            continue
+        if target_art_key and it_art and target_art_key not in it_art and it_art not in target_art_key:
+            continue
+        alb_id = it.get("id")
+        if alb_id:
+            det = _http_get_json(f"https://api.deezer.com/album/{alb_id}")
+            yr = _extract_year_from_string((det or {}).get("release_date") or "")
+            if yr:
+                return yr
+    return ""
+
+
+def get_or_fetch_album_year(
+    artist: str,
+    album: str,
+    cache_path: Path = ALBUM_YEARS_CACHE_FILE,
+    remote: str = "",
+    audio_cache_dir: Path | None = None,
+    catalog_cache_path: Path = CATALOG_CACHE_FILE,
+) -> str:
+    """Resolve o ano do album (nome da pasta -> cache -> tag local -> iTunes/Deezer -> tag no Drive)."""
+    clean_art = str(artist or "").strip()
+    clean_alb = str(album or "").strip()
+    if not clean_art or not clean_alb or _is_loose_album_name(clean_alb):
+        return ""
+
+    # 1. Nome da pasta ja contem o ano (ex: "2003 - Blink-182" ou "Blink-182 (2003)")
+    folder_year = _extract_year_from_string(clean_alb)
+    if folder_year:
+        return folder_year
+
+    # 2. Cache persistente em disco
+    key = _make_album_year_key(clean_art, clean_alb)
+    cached = get_cached_album_year(clean_art, clean_alb, cache_path=cache_path)
+    if cached is not None:
+        return cached
+
+    # 3. Tag interna se alguma faixa do album ja estiver em cache_audio/
+    sample_rel = find_sample_track_for_album(
+        clean_art,
+        clean_alb,
+        catalog_cache_path=catalog_cache_path,
+        audio_cache_dir=audio_cache_dir,
+    )
+    if sample_rel and audio_cache_dir is not None:
+        try:
+            from core.audio_cache import get_cached_audio_path
+
+            local_cached = get_cached_audio_path(sample_rel, cache_dir=audio_cache_dir, touch=False)
+            if local_cached is not None:
+                yr = extract_embedded_year_from_file(local_cached)
+                if yr:
+                    _save_album_year_entry(key, yr, cache_path=cache_path)
+                    return yr
+        except Exception:
+            pass
+
+    # 4. API publica iTunes / Deezer
+    yr = lookup_album_year_online(clean_art, clean_alb)
+    if yr:
+        _save_album_year_entry(key, yr, cache_path=cache_path)
+        return yr
+
+    # 5. Fallback: le os primeiros 512 KB da faixa no Drive e extrai a tag de ano
+    if sample_rel and remote:
+        ext = Path(sample_rel).suffix.lower() or ".m4a"
+        tmp_probe = cache_path.parent / f".tmp_year_{uuid.uuid4().hex}{ext}"
+        try:
+            if _download_track_head_for_cover(remote, sample_rel, tmp_probe):
+                yr = extract_embedded_year_from_file(tmp_probe)
+                if yr:
+                    _save_album_year_entry(key, yr, cache_path=cache_path)
+                    return yr
+        finally:
+            try:
+                if tmp_probe.is_file():
+                    tmp_probe.unlink()
+            except OSError:
+                pass
+
+    _save_album_year_entry(key, "", cache_path=cache_path)
+    return ""
+
 

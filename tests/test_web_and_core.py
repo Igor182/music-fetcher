@@ -82,7 +82,11 @@ class TestFastAPIBackend(unittest.TestCase):
         self.favorites_file = self.tmp_path / "favoritas.json"
         self.playlists_summary_cache = self.tmp_path / "playlists_cache.json"
         self.last_session_file = self.tmp_path / "last_session.json"
+        self.ui_state_file = self.tmp_path / "ui_state.json"
+        self.drive_cache_file = self.tmp_path / "drive_cache.json"
+        self.album_years_cache_file = self.tmp_path / "album_years_cache.json"
         self.audio_cache_dir = self.tmp_path / "cache_audio_default"
+        self.lyrics_cache_dir = self.tmp_path / "cache_letras_default"
 
         save_catalog_cache(
             {
@@ -117,7 +121,11 @@ class TestFastAPIBackend(unittest.TestCase):
             mock.patch.object(ws, "FAVORITES_FILE", self.favorites_file),
             mock.patch.object(ws, "PLAYLISTS_SUMMARY_CACHE_FILE", self.playlists_summary_cache),
             mock.patch.object(ws, "LAST_SESSION_FILE", self.last_session_file),
+            mock.patch.object(ws, "UI_STATE_FILE", self.ui_state_file),
+            mock.patch.object(ws, "DRIVE_CACHE_FILE", self.drive_cache_file),
+            mock.patch.object(ws, "ALBUM_YEARS_CACHE_FILE", self.album_years_cache_file),
             mock.patch.object(ws, "AUDIO_CACHE_DIR", self.audio_cache_dir),
+            mock.patch.object(ws, "LYRICS_CACHE_DIR", self.lyrics_cache_dir),
             mock.patch.object(gl, "GENRE_CACHE_FILE", self.genre_cache),
             mock.patch.object(ws, "get_lan_ip", return_value="192.168.1.50"),
         ]
@@ -270,10 +278,159 @@ class TestFastAPIBackend(unittest.TestCase):
         gitignore = (ws.BASE_DIR / ".gitignore").read_text(encoding="utf-8")
         self.assertIn("window_state.json", gitignore)
         self.assertIn("last_session.json", gitignore)
+        self.assertIn("ui_state.json", gitignore)
+        self.assertIn("drive_cache.json", gitignore)
+        self.assertIn("album_years_cache.json", gitignore)
         self.assertIn("cache_capas/", gitignore)
         self.assertIn("cache_audio/", gitignore)
+        self.assertIn("cache_letras/", gitignore)
+        self.assertIn("webview_profile/", gitignore)
         self.assertIn("favoritas.json", gitignore)
         self.assertIn("playlists_cache.json", gitignore)
+
+    def test_desktop_webview_disables_private_mode_for_media_session(self):
+        import types
+        import desktop_app
+
+        def fake_start(private_mode=True, storage_path=None, icon=None):
+            return None
+
+        fake_webview = types.SimpleNamespace(start=fake_start)
+        storage_dir = self.tmp_path / "webview_profile"
+        fake_icon = self.tmp_path / "app.ico"
+        kwargs = desktop_app.build_webview_start_kwargs(
+            fake_webview,
+            icon_path=fake_icon,
+            storage_dir=storage_dir,
+        )
+        self.assertIs(kwargs.get("private_mode"), False)
+        self.assertEqual(kwargs.get("storage_path"), str(storage_dir))
+        self.assertTrue(storage_dir.is_dir())
+        self.assertEqual(kwargs.get("icon"), str(fake_icon))
+
+        # Endpoint /api/window/fullscreen delega para callback nativo quando registrado
+        api_fs = _find_route_endpoint(self.app, "/api/window/fullscreen", "POST")
+        calls = []
+        ws.set_fullscreen_callback(lambda want: (calls.append(want) or True))
+        try:
+            r_on = api_fs(ws.WindowFullscreenRequest(fullscreen=True))
+            r_off = api_fs(ws.WindowFullscreenRequest(fullscreen=False))
+            self.assertTrue(r_on["handled"])
+            self.assertTrue(r_off["handled"])
+            self.assertEqual(calls, [True, False])
+        finally:
+            ws.set_fullscreen_callback(None)
+
+    def test_persistent_ui_state_and_drive_disk_cache(self):
+        api_get_ui = _find_route_endpoint(self.app, "/api/ui-state", "GET")
+        api_save_ui = _find_route_endpoint(self.app, "/api/ui-state", "POST")
+
+        # Merge parcial em ui_state.json preserva campos salvos anteriormente
+        api_save_ui(ws.UiStateUpdateRequest(theme="amoled", accent="purple", nowplaying_open=True))
+        api_save_ui(
+            ws.UiStateUpdateRequest(
+                recent_tracks=[
+                    {
+                        "path": "Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a",
+                        "title": "Smells Like Teen Spirit",
+                        "artist": "Nirvana",
+                        "album": "1991 - Nevermind",
+                        "playedAt": 1700000000000,
+                    }
+                ],
+                track_durations={"nirvana/1991 - nevermind/01 - smells like teen spirit.m4a": 301.4},
+            )
+        )
+        loaded = api_get_ui()["state"]
+        self.assertEqual(loaded["theme"], "amoled")
+        self.assertEqual(loaded["accent"], "purple")
+        self.assertIs(loaded["nowplaying_open"], True)
+        self.assertEqual(len(loaded["recent_tracks"]), 1)
+        self.assertEqual(
+            loaded["track_durations"]["nirvana/1991 - nevermind/01 - smells like teen spirit.m4a"],
+            301,
+        )
+        self.assertTrue(self.ui_state_file.is_file())
+
+        # Cache de leituras do Drive persiste em drive_cache.json e sobrevive a reinicio da RAM
+        ws.invalidate_drive_read_caches()
+        api_list = _find_route_endpoint(self.app, "/api/playlists/remote", "GET")
+        api_read = _find_route_endpoint(self.app, "/api/playlists/remote/{filename:path}", "GET")
+        m3u_content = "#EXTM3U\n# ARTISTS: Nirvana\n../Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a\n"
+
+        with (
+            mock.patch.object(ws, "list_remote_playlists", return_value=["Rock.m3u8"]) as m_list,
+            mock.patch.object(ws, "read_remote_playlist", return_value=m3u_content) as m_read,
+        ):
+            self.assertEqual(api_list(refresh=False)["playlists"], ["Rock.m3u8"])
+            self.assertEqual(len(api_read("Rock.m3u8", refresh=False)["tracks"]), 1)
+            self.assertEqual(m_list.call_count, 1)
+            self.assertEqual(m_read.call_count, 1)
+            self.assertTrue(self.drive_cache_file.is_file())
+
+            # Simula reinicio completo do servidor (zera RAM, mantem drive_cache.json em disco)
+            ws._STREAM_SIZE_CACHE.clear()
+            ws._PLAYLIST_LIST_CACHE.clear()
+            ws._PLAYLIST_CONTENT_CACHE.clear()
+            ws._DRIVE_CACHE_LOADED_PATH = None
+
+            self.assertEqual(api_list(refresh=False)["playlists"], ["Rock.m3u8"])
+            self.assertEqual(len(api_read("Rock.m3u8", refresh=False)["tracks"]), 1)
+            # Nao precisou chamar rclone novamente apos reinicio
+            self.assertEqual(m_list.call_count, 1)
+            self.assertEqual(m_read.call_count, 1)
+
+        # invalidate_drive_read_caches remove tambem o arquivo do disco
+        ws.invalidate_drive_read_caches()
+        self.assertFalse(self.drive_cache_file.is_file())
+
+    def test_album_year_resolution_and_persistent_cache(self):
+        import core.covers as covers
+
+        api_year = _find_route_endpoint(self.app, "/api/album/year", "GET")
+
+        # 1. Pasta ja contem ano no nome -> imediato sem rede
+        res_folder = api_year(artist="Nirvana", album="1991 - Nevermind")
+        self.assertEqual(res_folder["year"], "1991")
+
+        # 2. Pasta sem ano no nome -> consulta API e persiste em album_years_cache.json
+        with mock.patch.object(covers, "lookup_album_year_online", return_value="2003") as m_online:
+            res1 = api_year(artist="Blink-182", album="Blink-182")
+            res2 = api_year(artist="Blink-182", album="Blink-182")
+            self.assertEqual(res1["year"], "2003")
+            self.assertEqual(res2["year"], "2003")
+            self.assertEqual(m_online.call_count, 1)
+            self.assertTrue(self.album_years_cache_file.is_file())
+
+    def test_lyrics_lrc_parsing_endpoint_and_disk_cache(self):
+        import core.lyrics as ly
+
+        self.assertEqual(ly.clean_title_for_lyrics("01 - Smells Like Teen Spirit (2011 Remaster).m4a"), "Smells Like Teen Spirit")
+        parsed = ly.parse_lrc_lines("[00:12.50] Load up on guns\n[00:16.00] Bring your friends")
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[0]["time"], 12.5)
+        self.assertEqual(parsed[1]["text"], "Bring your friends")
+
+        api_lyrics = _find_route_endpoint(self.app, "/api/lyrics", "GET")
+        fake_res = {
+            "found": True,
+            "instrumental": False,
+            "synced": True,
+            "lines": parsed,
+            "plain": "Load up on guns\nBring your friends",
+            "source": "LRCLIB",
+            "matched_artist": "Nirvana",
+            "matched_title": "Smells Like Teen Spirit",
+            "matched_album": "Nevermind",
+        }
+        with mock.patch.object(ly, "lookup_lrclib_lyrics", return_value=fake_res) as m_lrc:
+            r1 = api_lyrics(artist="Nirvana", title="01 - Smells Like Teen Spirit", album="1991 - Nevermind")
+            r2 = api_lyrics(artist="Nirvana", title="01 - Smells Like Teen Spirit", album="1991 - Nevermind")
+            self.assertTrue(r1["found"])
+            self.assertTrue(r1["synced"])
+            self.assertFalse(r1["cached"])
+            self.assertTrue(r2["cached"])
+            self.assertEqual(m_lrc.call_count, 1)
 
     def test_desktop_window_state_persistence(self):
         import types
@@ -940,9 +1097,41 @@ class TestFastAPIBackend(unittest.TestCase):
             api_stream(fake_req, path="Nirvana/readme.txt")
         self.assertEqual(ctx2.exception.status_code, 400)
 
-        # 1. Primeiro GET baixa atomicamente para cache_audio/ e serve com Accept-Ranges e Content-Length
+        # 1. Primeiro GET faz streaming progressivo via rclone cat e salva em paralelo em cache_audio/
+        import io
+
         payload_100 = bytes(range(100))
+        cat_cmds = []
         dl_calls = []
+
+        class _FakeCatProc:
+            def __init__(self, data: bytes):
+                self.stdout = io.BytesIO(data)
+                self.stderr = io.BytesIO(b"")
+                self._rc = 0
+
+            def poll(self):
+                return self._rc
+
+            def wait(self, timeout=None):
+                return self._rc
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                pass
+
+        def fake_popen(cmd, **kwargs):
+            cat_cmds.append(list(cmd))
+            offset = 0
+            count = None
+            if "--offset" in cmd:
+                offset = int(cmd[cmd.index("--offset") + 1])
+            if "--count" in cmd:
+                count = int(cmd[cmd.index("--count") + 1])
+            chunk = payload_100[offset : offset + count] if count is not None else payload_100[offset:]
+            return _FakeCatProc(chunk)
 
         def fake_download_to_file(remote, clean_rel, dest_path):
             dl_calls.append((remote, clean_rel))
@@ -950,6 +1139,8 @@ class TestFastAPIBackend(unittest.TestCase):
 
         with (
             mock.patch.object(ws, "AUDIO_CACHE_DIR", cache_dir),
+            mock.patch.object(ws, "_get_remote_file_size", return_value=100),
+            mock.patch.object(ws.subprocess, "Popen", side_effect=fake_popen),
             mock.patch.object(ac, "_download_remote_to_file", side_effect=fake_download_to_file),
         ):
             resp1 = api_stream(fake_req, path="Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a")
@@ -958,15 +1149,30 @@ class TestFastAPIBackend(unittest.TestCase):
             self.assertEqual(resp1.media_type, "audio/mp4")
             self.assertEqual(resp1.headers["accept-ranges"], "bytes")
             self.assertEqual(resp1.headers["content-length"], "100")
-            self.assertEqual(len(dl_calls), 1)
+            self.assertEqual(len(cat_cmds), 1)
+            self.assertIn("--buffer-size", cat_cmds[0])
+            self.assertIn("32M", cat_cmds[0])
+            self.assertIn("--low-level-retries", cat_cmds[0])
 
-            # 2. Segundo GET com Range: bytes=0- serve direto do disco (206) sem chamar rclone de novo
+            # Consome o stream progressivo (simula navegador recebendo chunks) -> grava cache_audio/ em paralelo
+            import asyncio
+
+            async def _collect(ait):
+                buf = bytearray()
+                async for c in ait:
+                    buf.extend(c)
+                return bytes(buf)
+
+            streamed_bytes = asyncio.run(_collect(resp1.body_iterator))
+            self.assertEqual(streamed_bytes, payload_100)
+
+            # 2. Segundo GET com Range: bytes=0- serve direto do disco (206) sem chamar rclone cat de novo
             range0_req = types.SimpleNamespace(method="GET", headers={"range": "bytes=0-"}, client=types.SimpleNamespace(host="127.0.0.1"))
             resp_r0 = api_stream(range0_req, path="Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a")
             self.assertEqual(resp_r0.status_code, 206)
             self.assertEqual(resp_r0.headers["content-range"], "bytes 0-99/100")
             self.assertEqual(resp_r0.headers["content-length"], "100")
-            self.assertEqual(len(dl_calls), 1)
+            self.assertEqual(len(cat_cmds), 1)
 
             # 3. Seek parcial Range: bytes=10-19 retorna 206 e o fatiamento exato do disco
             range_req = types.SimpleNamespace(method="GET", headers={"range": "bytes=10-19"}, client=types.SimpleNamespace(host="127.0.0.1"))
@@ -1059,13 +1265,27 @@ class TestFastAPIBackend(unittest.TestCase):
             self.assertEqual(s2, 543210)
             self.assertEqual(m_lsjson.call_count, 1)
 
+        class _FakeNotFoundProc:
+            def __init__(self):
+                self.stdout = io.BytesIO(b"")
+                self.stderr = io.BytesIO(b"ERROR : object not found")
+
+            def poll(self):
+                return 3
+
+            def wait(self, timeout=None):
+                return 3
+
+            def terminate(self):
+                pass
+
+            def kill(self):
+                pass
+
         with (
             mock.patch.object(ws, "AUDIO_CACHE_DIR", cache_dir),
-            mock.patch.object(
-                ac,
-                "_download_remote_to_file",
-                side_effect=RcloneError("Caminho remoto nao encontrado no Drive.", detail="object not found"),
-            ),
+            mock.patch.object(ws, "_get_remote_file_size", return_value=None),
+            mock.patch.object(ws.subprocess, "Popen", return_value=_FakeNotFoundProc()),
         ):
             with self.assertRaises(HTTPException) as ctx404:
                 api_stream(fake_req, path="Nirvana/inexistente.m4a")
@@ -1331,6 +1551,210 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertIn("renderAlbumLinkHtml", js)
         self.assertIn("openAlbumPage", js)
         self.assertIn("renderAlbumPage", js)
+
+        # Organizador de faixas soltas, Media Session API, Criador Inteligente e Temas/Paletas
+        self.assertIn('id="loose-organizer-card"', html)
+        self.assertIn('id="loose-artist-input"', html)
+        self.assertIn('id="loose-table-body"', html)
+        self.assertIn('id="btn-loose-apply"', html)
+        self.assertIn('id="pl-mode-smart"', html)
+        self.assertIn('id="smart-pl-query"', html)
+        self.assertIn('id="btn-smart-pl-save"', html)
+        self.assertIn('id="btn-appearance-toggle"', html)
+        self.assertIn('id="appearance-popover"', html)
+        self.assertIn(':root[data-theme="light"]', css)
+        self.assertIn(':root[data-accent="blue"]', css)
+        self.assertIn(':root[data-accent="purple"]', css)
+        self.assertIn(':root[data-accent="amber"]', css)
+        self.assertIn(':root[data-accent="coral"]', css)
+        self.assertIn("navigator.mediaSession", js)
+        self.assertIn("setPositionState", js)
+        self.assertIn("setActionHandler", js)
+        self.assertIn("initMediaSessionHandlers", js)
+        self.assertIn("applyAppearance", js)
+        self.assertIn("/api/playlists/smart-preview", js)
+        self.assertIn("/api/maintenance/loose-tracks/scan", js)
+
+        # Reformulacao da Home (estilo Spotify), Painel Lateral Tocando Agora e Tema Preto AMOLED
+        self.assertIn('id="home-quick-grid"', html)
+        self.assertIn('id="home-because-grid"', html)
+        self.assertIn('id="home-gems-grid"', html)
+        self.assertIn('id="nowplaying-panel"', html)
+        self.assertIn('id="mp-nowplaying-btn"', html)
+        self.assertIn('id="np-next-list"', html)
+        self.assertIn('id="btn-np-open-queue"', html)
+        self.assertIn('data-theme-choice="amoled"', html)
+        self.assertIn(':root[data-theme="amoled"]', css)
+        self.assertIn(".home-quick-grid", css)
+        self.assertIn(".home-carousel-row", css)
+        self.assertIn(".home-artists-circular", css)
+        self.assertIn(".nowplaying-panel.open", css)
+        self.assertIn("renderHomeQuickGrid", js)
+        self.assertIn("renderHomeBecauseYouListened", js)
+        self.assertIn("renderHomeHiddenGems", js)
+        self.assertIn("toggleNowPlayingPanel", js)
+        self.assertIn("renderNowPlayingPanel", js)
+        self.assertIn("music_fetcher_nowplaying_open", js)
+
+        # Carrossel com setas laterais e Letras sincronizadas (LRCLIB)
+        self.assertIn('class="carousel-shell"', html)
+        self.assertIn('class="carousel-arrow prev hidden"', html)
+        self.assertIn('id="lyrics-drawer"', html)
+        self.assertIn('id="mp-lyrics-btn"', html)
+        self.assertIn('id="fs-lyrics-btn"', html)
+        self.assertIn('id="fs-lyrics-body"', html)
+        self.assertIn(".carousel-arrow", css)
+        self.assertIn(".lyrics-drawer.open", css)
+        self.assertIn(".fs-stage.has-lyrics", css)
+        self.assertIn("initCarouselArrows", js)
+        self.assertIn("toggleLyricsDrawer", js)
+        self.assertIn("toggleFullscreenLyrics", js)
+        self.assertIn("/api/lyrics?", js)
+
+    def test_smart_playlist_parser_preview_and_save(self):
+        from core.playlists import parse_smart_playlist_query
+
+        p70 = parse_smart_playlist_query("rock anos 70")
+        self.assertIn("rock", p70["genres"])
+        self.assertEqual((p70["year_min"], p70["year_max"]), (1970, 1979))
+
+        p90 = parse_smart_playlist_query("punk 90")
+        self.assertIn("punk", p90["genres"])
+        self.assertEqual((p90["year_min"], p90["year_max"]), (1990, 1999))
+
+        pmpb = parse_smart_playlist_query("mpb calmo")
+        self.assertIn("mpb", pmpb["genres"])
+        self.assertEqual(pmpb["origin_mode"], "nacional")
+        self.assertIn("Calmo", pmpb["moods"])
+
+        # Preview via endpoint no catalogo de teste
+        api_smart_prev = _find_route_endpoint(self.app, "/api/playlists/smart-preview", "POST")
+        prev_punk90 = api_smart_prev(ws.SmartPlaylistPreviewRequest(query="punk anos 90"))
+        self.assertEqual(prev_punk90["total"], 2)
+        artists_found = {t["artist"] for t in prev_punk90["tracks"]}
+        self.assertEqual(artists_found, {"Blink-182", "Charlie Brown Jr."})
+
+        prev_br = api_smart_prev(ws.SmartPlaylistPreviewRequest(query="punk nacional anos 90"))
+        self.assertEqual(prev_br["total"], 1)
+        self.assertEqual(prev_br["tracks"][0]["artist"], "Charlie Brown Jr.")
+
+        # Salvar playlist inteligente gera .m3u8 e atualiza playlists_cache.json
+        uploaded = {}
+
+        def fake_upload(filename, content, remote, config, save_local=False):
+            uploaded["filename"] = filename
+            uploaded["content"] = content
+            return {"filename": filename, "remote_path": f"{remote}/Playlists/{filename}", "local_path": None}
+
+        api_smart_save = _find_route_endpoint(self.app, "/api/playlists/smart-save", "POST")
+        with mock.patch.object(ws, "write_and_upload_playlist", side_effect=fake_upload):
+            saved = api_smart_save(
+                ws.SmartPlaylistSaveRequest(
+                    name="Punk Anos 90",
+                    tracks=[t["path"] for t in prev_punk90["tracks"]],
+                )
+            )
+        self.assertEqual(saved["total_tracks"], 2)
+        self.assertEqual(uploaded["filename"], "Punk Anos 90.m3u8")
+        self.assertIn("../Blink-182/1999 - Enema/01 - Dumpweed.m4a", uploaded["content"])
+        disk_sum = ws.load_playlists_summary_disk_cache(self.playlists_summary_cache)
+        self.assertIsNotNone(disk_sum)
+        self.assertTrue(any(p["filename"] == "Punk Anos 90.m3u8" for p in disk_sum["playlists"]))
+
+    def test_loose_tracks_organizer_scan_and_apply(self):
+        import types
+        from core import audio_cache as ac, covers, downloader as dl, maintenance
+        from core.catalog import load_catalog_cache
+
+        # 1. Lista artistas com faixas soltas no catalogo de teste ('Nirvana/faixa_solta.m4a')
+        api_loose_artists = _find_route_endpoint(self.app, "/api/maintenance/loose-tracks/artists", "GET")
+        info = api_loose_artists()
+        self.assertEqual(info["total_artists"], 1)
+        self.assertEqual(info["total_loose"], 1)
+        self.assertEqual(info["artists"][0]["artist"], "Nirvana")
+
+        # 2. Scan gera previa com album sugerido via Deezer/iTunes
+        api_scan = _find_route_endpoint(self.app, "/api/maintenance/loose-tracks/scan", "POST")
+        fake_api_meta = {
+            "artist": "Nirvana",
+            "album_artist": "Nirvana",
+            "album": "Bleach",
+            "title": "About a Girl",
+            "year": "1989",
+            "track": 3,
+            "cover_url": "https://cdn.example/bleach.jpg",
+            "source": "deezer",
+        }
+        with (
+            mock.patch.object(maintenance, "_list_loose_tracks_for_artist_live", return_value=["Nirvana/faixa_solta.m4a"]),
+            mock.patch.object(covers, "lookup_track_metadata", return_value=fake_api_meta),
+        ):
+            job_scan = api_scan(ws.LooseTracksScanRequest(artist="Nirvana", read_tags=False))
+            for _ in range(50):
+                snap = ws.job_manager.get_job(job_scan["job_id"])
+                if snap["status"] != "running":
+                    break
+                time.sleep(0.02)
+
+        self.assertEqual(snap["status"], "done")
+        self.assertEqual(snap["result"]["total"], 1)
+        self.assertEqual(snap["result"]["items"][0]["suggested_album"], "Bleach")
+        self.assertEqual(snap["result"]["items"][0]["year"], "1989")
+        self.assertEqual(snap["result"]["items"][0]["track"], 3)
+
+        # 3. Apply grava tags, move via rclone moveto, limpa caches e atualiza catalogo/favoritas
+        old_rel = "Nirvana/faixa_solta.m4a"
+        cached_loose = ac.make_audio_cache_path(old_rel, cache_dir=self.audio_cache_dir)
+        cached_loose.parent.mkdir(parents=True, exist_ok=True)
+        cached_loose.write_bytes(b"FAKE_LOOSE_AUDIO")
+        ws.save_favorites_store([{"path": old_rel, "title": "About a Girl", "artist": "Nirvana", "album": ""}], self.favorites_file)
+
+        seen_cmds = []
+
+        def fake_stream(cmd, env=None, log_cb=None, captured_out=None):
+            seen_cmds.append(list(cmd))
+            return 0
+
+        api_apply = _find_route_endpoint(self.app, "/api/maintenance/loose-tracks/apply", "POST")
+        with (
+            mock.patch.object(dl, "run_streaming_subprocess", side_effect=fake_stream),
+            mock.patch.object(dl, "aplicar_metadados_fallback") as m_apply_meta,
+            mock.patch.object(covers, "_download_image_bytes", return_value=(b"\xff\xd8\xff\xe0JPG", "image/jpeg")),
+            mock.patch.object(maintenance.subprocess, "run", return_value=types.SimpleNamespace(returncode=0, stdout="", stderr="")),
+            mock.patch.object(ws, "sync_favorites_m3u8_to_drive"),
+        ):
+            job_apply = api_apply(
+                ws.LooseTracksApplyRequest(
+                    items=[
+                        ws.LooseTrackApplyItem(
+                            rel_path=old_rel,
+                            artist="Nirvana",
+                            title="About a Girl",
+                            album="1989 - Bleach",
+                            year="1989",
+                            track=3,
+                            cover_url="https://cdn.example/bleach.jpg",
+                        )
+                    ]
+                )
+            )
+            for _ in range(50):
+                snap_apply = ws.job_manager.get_job(job_apply["job_id"])
+                if snap_apply["status"] != "running":
+                    break
+                time.sleep(0.02)
+
+        self.assertEqual(snap_apply["status"], "done")
+        self.assertEqual(snap_apply["result"]["moved_count"], 1)
+        self.assertEqual(m_apply_meta.call_count, 1)
+        self.assertTrue(any(c[:2] == ["rclone", "moveto"] and c[3].endswith("Nirvana/1989 - Bleach/faixa_solta.m4a") for c in seen_cmds))
+        self.assertFalse(cached_loose.exists())
+
+        cat_after = load_catalog_cache(self.catalog_cache)
+        self.assertIn("Nirvana/1989 - Bleach/faixa_solta.m4a", cat_after["tracks_by_artist"]["Nirvana"])
+        self.assertNotIn(old_rel, cat_after["tracks_by_artist"]["Nirvana"])
+        favs_after = ws.load_favorites_store(self.favorites_file)
+        self.assertEqual([f["path"] for f in favs_after], ["Nirvana/1989 - Bleach/faixa_solta.m4a"])
 
     def test_last_playback_session_persistence_endpoints(self):
         api_get = _find_route_endpoint(self.app, "/api/session/last", "GET")
@@ -1643,8 +2067,25 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertEqual(cmd[-1], str(dest))
 
         app_js = (ws.WEB_DIR / "app.js").read_text(encoding="utf-8")
+        css = (ws.WEB_DIR / "styles.css").read_text(encoding="utf-8")
         self.assertIn("const PREFETCH_LOOKAHEAD = 3;", app_js)
         self.assertIn("requestTrackPrefetch(state.player.path);", app_js)
+        self.assertIn("schedulePrefetchAfterPlaying", app_js)
+        self.assertIn("normalizeSearchText", app_js)
+        self.assertIn("searchTracksInMemory", app_js)
+        self.assertIn("/api/catalog/tracks/index", app_js)
+        self.assertIn("HOME_SEARCH_TRACK_LIMIT = 12", app_js)
+        self.assertIn("HOME_SEARCH_ARTIST_LIMIT = 8", app_js)
+        self.assertIn("loadStartedAt", app_js)
+        self.assertIn("@keyframes mp-spin", css)
+        self.assertIn(".btn-play-track.is-loading", css)
+
+        # Endpoint /api/catalog/tracks/index devolve todas as faixas em formato compacto
+        api_index = _find_route_endpoint(self.app, "/api/catalog/tracks/index", "GET")
+        idx_res = api_index()
+        self.assertEqual(idx_res["total"], 4)
+        self.assertEqual(len(idx_res["items"]), 4)
+        self.assertEqual(len(idx_res["items"][0]), 4)
 
 
 if __name__ == "__main__":

@@ -47,8 +47,13 @@ playlists_m3u/
 .tmp_audit/
 cache_capas/
 cache_audio/
+cache_letras/
+webview_profile/
 window_state.json
 last_session.json
+ui_state.json
+drive_cache.json
+album_years_cache.json
 favoritas.json
 playlists_cache.json
 lista.txt

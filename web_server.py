@@ -8,6 +8,7 @@ import socket
 import subprocess
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
@@ -41,18 +42,27 @@ from core.catalog import (
 from core.audio_cache import (
     AUDIO_CACHE_DIR,
     AUDIO_CACHE_MAX_BYTES,
+    RCLONE_STREAM_FAST_FLAGS,
+    enforce_lru_limit,
     ensure_audio_cached,
     get_audio_cache_stats,
     get_cached_audio_path,
     invalidate_cached_audio,
+    make_audio_cache_path,
+    touch_cache_file,
 )
 from core.covers import (
+    ALBUM_YEARS_CACHE_FILE,
     COVERS_CACHE_DIR,
     clear_album_covers_cache,
+    get_cached_album_year,
+    get_or_fetch_album_year,
     get_or_fetch_cover,
     invalidate_cover_cache,
+    load_album_years_cache,
     lookup_track_metadata,
 )
+from core.lyrics import LYRICS_CACHE_DIR, get_or_fetch_lyrics
 from core.downloader import (
     _build_silent_startupinfo,
     download_and_upload,
@@ -61,9 +71,12 @@ from core.downloader import (
 )
 from core.jobs import JobManager
 from core.maintenance import (
+    apply_loose_tracks_organization,
     find_duplicate_artist_groups,
+    list_artists_with_loose_tracks,
     merge_artist_folders,
     run_catalog_audit,
+    scan_loose_tracks_for_organization,
 )
 from core.track_ops import (
     delete_track_from_drive,
@@ -73,6 +86,7 @@ from core.track_ops import (
 from core.playlists import (
     build_m3u8_content,
     build_playlist_mosaic_covers,
+    build_smart_playlist_preview,
     extract_artist_from_track_line,
     filter_artist_tracks,
     format_artists_cola,
@@ -96,6 +110,8 @@ FAVORITES_FILE = BASE_DIR / "favoritas.json"
 FAVORITES_PLAYLIST_FILENAME = "Favoritas.m3u8"
 PLAYLISTS_SUMMARY_CACHE_FILE = BASE_DIR / "playlists_cache.json"
 LAST_SESSION_FILE = BASE_DIR / "last_session.json"
+UI_STATE_FILE = BASE_DIR / "ui_state.json"
+DRIVE_CACHE_FILE = BASE_DIR / "drive_cache.json"
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
 
@@ -111,25 +127,30 @@ AUDIO_CONTENT_TYPES = {
     ".aac": "audio/aac",
     ".wma": "audio/x-ms-wma",
 }
-STREAM_CHUNK_SIZE = 65536
+STREAM_CHUNK_SIZE = 131072  # 128 KB chunks para baixa latencia no streaming progressivo
 RANGE_HEADER_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
-_DRIVE_CACHE_TTL = 3600.0  # 1 hora em memoria (invalidado ao atualizar Drive ou editar playlists)
+_DRIVE_CACHE_TTL = 86400.0  # 24 horas persistido em disco + memoria (invalidado ao atualizar Drive ou editar playlists)
 _STREAM_SIZE_CACHE: dict[str, tuple[float, int]] = {}
 _STREAM_SIZE_LOCK = threading.Lock()
 _PLAYLIST_LIST_CACHE: dict[str, tuple[float, list[str]]] = {}
 _PLAYLIST_CONTENT_CACHE: dict[str, tuple[float, str]] = {}
 _PLAYLIST_CACHE_LOCK = threading.Lock()
+_DRIVE_DISK_LOCK = threading.Lock()
+_DRIVE_CACHE_LOADED_PATH: Path | None = None
 _PREFETCH_IN_FLIGHT: set[str] = set()
 _PREFETCH_LOCK = threading.Lock()
-_PREFETCH_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="audio-prefetch")
+_PREFETCH_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="audio-prefetch-low")
 _FAVORITES_LOCK = threading.Lock()
 _FAVORITES_SYNC_LOCK = threading.Lock()
 _LAST_SESSION_LOCK = threading.Lock()
+_UI_STATE_LOCK = threading.Lock()
 _ACTIVE_STREAM_PROCS: dict[str, set[subprocess.Popen]] = {}
 _ACTIVE_STREAM_LOCK = threading.Lock()
+_ACTIVE_LIVE_STREAMS = 0
 
 job_manager = JobManager()
 _shutdown_callback: Callable[[], None] | None = None
+_fullscreen_callback: Callable[[bool], bool] | None = None
 
 
 def load_last_session_store(session_path: Path = LAST_SESSION_FILE) -> dict | None:
@@ -416,17 +437,254 @@ def save_playlists_summary_disk_cache(
         pass
 
 
+_VALID_UI_THEMES = {"dark", "amoled", "light"}
+_VALID_UI_ACCENTS = {"green", "blue", "purple", "amber", "coral"}
+_VALID_CATALOG_VIEWS = {"lista", "grade"}
+
+
+def _default_ui_state() -> dict:
+    return {
+        "theme": None,
+        "accent": None,
+        "catalog_view": None,
+        "artist_albums_view": None,
+        "nowplaying_open": None,
+        "recent_tracks": None,
+        "track_durations": None,
+        "updated_at": 0,
+    }
+
+
+def _sanitize_recent_tracks(items) -> list[dict]:
+    if not isinstance(items, list):
+        return []
+    cleaned: list[dict] = []
+    seen: set[str] = set()
+    for raw in items[:40]:
+        if not isinstance(raw, dict):
+            continue
+        clean_path = normalize_rel_track_path(str(raw.get("path") or ""))
+        if not clean_path:
+            continue
+        k = clean_path.casefold()
+        if k in seen:
+            continue
+        seen.add(k)
+        parts = clean_path.split("/")
+        artist = str(raw.get("artist") or "").strip() or (parts[0] if parts else "Desconhecido")
+        album = str(raw.get("album") or "").strip() or (parts[1] if len(parts) >= 3 else "")
+        title = str(raw.get("title") or "").strip() or Path(clean_path).stem
+        try:
+            played_at = int(raw.get("playedAt") or 0)
+        except (TypeError, ValueError):
+            played_at = 0
+        cleaned.append(
+            {
+                "path": clean_path,
+                "title": title,
+                "artist": artist,
+                "album": album,
+                "coverUrl": str(raw.get("coverUrl") or "").strip(),
+                "playedAt": played_at,
+            }
+        )
+        if len(cleaned) >= 30:
+            break
+    return cleaned
+
+
+def _sanitize_track_durations(raw_map) -> dict[str, int]:
+    if not isinstance(raw_map, dict):
+        return {}
+    cleaned: dict[str, int] = {}
+    for k, v in raw_map.items():
+        clean_k = str(k or "").strip().lower()
+        if not clean_k:
+            continue
+        try:
+            dur = int(round(float(v)))
+        except (TypeError, ValueError):
+            continue
+        if 1 <= dur <= 86400:
+            cleaned[clean_k] = dur
+    if len(cleaned) > 4000:
+        items = list(cleaned.items())[-4000:]
+        cleaned = dict(items)
+    return cleaned
+
+
+def load_ui_state_store(state_path: Path = UI_STATE_FILE) -> dict:
+    """Carrega ui_state.json (tema, paleta, modos de grade, tocados recentemente, duracoes)."""
+    with _UI_STATE_LOCK:
+        base = _default_ui_state()
+        if not state_path.is_file():
+            return base
+        try:
+            raw = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return base
+        if not isinstance(raw, dict):
+            return base
+
+        if raw.get("theme") in _VALID_UI_THEMES:
+            base["theme"] = raw["theme"]
+        if raw.get("accent") in _VALID_UI_ACCENTS:
+            base["accent"] = raw["accent"]
+        if raw.get("catalog_view") in _VALID_CATALOG_VIEWS:
+            base["catalog_view"] = raw["catalog_view"]
+        if raw.get("artist_albums_view") in _VALID_CATALOG_VIEWS:
+            base["artist_albums_view"] = raw["artist_albums_view"]
+        if isinstance(raw.get("nowplaying_open"), bool):
+            base["nowplaying_open"] = raw["nowplaying_open"]
+        if isinstance(raw.get("recent_tracks"), list):
+            base["recent_tracks"] = _sanitize_recent_tracks(raw["recent_tracks"])
+        if isinstance(raw.get("track_durations"), dict):
+            base["track_durations"] = _sanitize_track_durations(raw["track_durations"])
+        try:
+            base["updated_at"] = int(raw.get("updated_at") or 0)
+        except (TypeError, ValueError):
+            base["updated_at"] = 0
+        return base
+
+
+def save_ui_state_store(patch: dict, state_path: Path = UI_STATE_FILE) -> dict:
+    """Faz merge parcial atomico em ui_state.json preservando campos nao enviados."""
+    current = load_ui_state_store(state_path)
+    if not isinstance(patch, dict):
+        return current
+
+    if patch.get("theme") in _VALID_UI_THEMES:
+        current["theme"] = patch["theme"]
+    if patch.get("accent") in _VALID_UI_ACCENTS:
+        current["accent"] = patch["accent"]
+    if patch.get("catalog_view") in _VALID_CATALOG_VIEWS:
+        current["catalog_view"] = patch["catalog_view"]
+    if patch.get("artist_albums_view") in _VALID_CATALOG_VIEWS:
+        current["artist_albums_view"] = patch["artist_albums_view"]
+    if isinstance(patch.get("nowplaying_open"), bool):
+        current["nowplaying_open"] = patch["nowplaying_open"]
+    if "recent_tracks" in patch and isinstance(patch["recent_tracks"], list):
+        current["recent_tracks"] = _sanitize_recent_tracks(patch["recent_tracks"])
+    if "track_durations" in patch and isinstance(patch["track_durations"], dict):
+        merged_durs = dict(current.get("track_durations") or {})
+        merged_durs.update(_sanitize_track_durations(patch["track_durations"]))
+        current["track_durations"] = _sanitize_track_durations(merged_durs)
+
+    current["updated_at"] = int(time.time() * 1000)
+
+    with _UI_STATE_LOCK:
+        try:
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = state_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(current, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, state_path)
+        except OSError:
+            pass
+    return current
+
+
+def _ensure_drive_disk_cache_loaded() -> None:
+    """Carrega drive_cache.json para memoria uma vez por processo/arquivo."""
+    global _DRIVE_CACHE_LOADED_PATH
+    target = DRIVE_CACHE_FILE
+    with _DRIVE_DISK_LOCK:
+        if _DRIVE_CACHE_LOADED_PATH == target:
+            return
+        _DRIVE_CACHE_LOADED_PATH = target
+        if not target.is_file():
+            return
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(raw, dict):
+            return
+
+        now = time.time()
+        sizes = raw.get("stream_sizes")
+        if isinstance(sizes, dict):
+            with _STREAM_SIZE_LOCK:
+                for k, entry in sizes.items():
+                    if isinstance(entry, dict) and entry.get("ts") and entry.get("size"):
+                        ts = float(entry["ts"])
+                        if (now - ts) < _DRIVE_CACHE_TTL:
+                            _STREAM_SIZE_CACHE[str(k)] = (ts, int(entry["size"]))
+
+        pl_lists = raw.get("playlist_lists")
+        pl_contents = raw.get("playlist_contents")
+        with _PLAYLIST_CACHE_LOCK:
+            if isinstance(pl_lists, dict):
+                for k, entry in pl_lists.items():
+                    if isinstance(entry, dict) and entry.get("ts") and isinstance(entry.get("items"), list):
+                        ts = float(entry["ts"])
+                        if (now - ts) < _DRIVE_CACHE_TTL:
+                            _PLAYLIST_LIST_CACHE[str(k)] = (ts, [str(x) for x in entry["items"]])
+            if isinstance(pl_contents, dict):
+                for k, entry in pl_contents.items():
+                    if isinstance(entry, dict) and entry.get("ts") and isinstance(entry.get("content"), str):
+                        ts = float(entry["ts"])
+                        if (now - ts) < _DRIVE_CACHE_TTL:
+                            _PLAYLIST_CONTENT_CACHE[str(k)] = (ts, entry["content"])
+
+
+def _persist_drive_disk_cache() -> None:
+    """Salva o estado atual dos caches de leitura do Drive em drive_cache.json."""
+    target = DRIVE_CACHE_FILE
+    now = time.time()
+    with _STREAM_SIZE_LOCK:
+        stream_sizes = {
+            k: {"ts": ts, "size": sz}
+            for k, (ts, sz) in _STREAM_SIZE_CACHE.items()
+            if (now - ts) < _DRIVE_CACHE_TTL
+        }
+    with _PLAYLIST_CACHE_LOCK:
+        playlist_lists = {
+            k: {"ts": ts, "items": list(items)}
+            for k, (ts, items) in _PLAYLIST_LIST_CACHE.items()
+            if (now - ts) < _DRIVE_CACHE_TTL
+        }
+        playlist_contents = {
+            k: {"ts": ts, "content": content}
+            for k, (ts, content) in _PLAYLIST_CONTENT_CACHE.items()
+            if (now - ts) < _DRIVE_CACHE_TTL
+        }
+
+    payload = {
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "stream_sizes": stream_sizes,
+        "playlist_lists": playlist_lists,
+        "playlist_contents": playlist_contents,
+    }
+    with _DRIVE_DISK_LOCK:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, target)
+        except OSError:
+            pass
+
+
 def invalidate_drive_read_caches() -> None:
-    """Limpa caches em memoria de metadados lsjson e playlists .m3u8 lidas do Drive."""
+    """Limpa caches em memoria e em disco (drive_cache.json) de metadados lsjson e playlists .m3u8."""
+    global _DRIVE_CACHE_LOADED_PATH
     with _STREAM_SIZE_LOCK:
         _STREAM_SIZE_CACHE.clear()
     with _PLAYLIST_CACHE_LOCK:
         _PLAYLIST_LIST_CACHE.clear()
         _PLAYLIST_CONTENT_CACHE.clear()
+    with _DRIVE_DISK_LOCK:
+        _DRIVE_CACHE_LOADED_PATH = DRIVE_CACHE_FILE
+        try:
+            if DRIVE_CACHE_FILE.is_file():
+                DRIVE_CACHE_FILE.unlink()
+        except OSError:
+            pass
 
 
 def _get_cached_remote_playlists(remote: str, force_refresh: bool = False) -> list[str]:
-    now = time.monotonic()
+    _ensure_drive_disk_cache_loaded()
+    now = time.time()
     if not force_refresh:
         with _PLAYLIST_CACHE_LOCK:
             cached = _PLAYLIST_LIST_CACHE.get(remote)
@@ -434,7 +692,8 @@ def _get_cached_remote_playlists(remote: str, force_refresh: bool = False) -> li
                 return list(cached[1])
     playlists = list_remote_playlists(remote)
     with _PLAYLIST_CACHE_LOCK:
-        _PLAYLIST_LIST_CACHE[remote] = (time.monotonic(), list(playlists))
+        _PLAYLIST_LIST_CACHE[remote] = (time.time(), list(playlists))
+    _persist_drive_disk_cache()
     return playlists
 
 
@@ -443,8 +702,9 @@ def _get_cached_remote_playlist_content(
     filename: str,
     force_refresh: bool = False,
 ) -> str:
+    _ensure_drive_disk_cache_loaded()
     cache_key = f"{remote}/{filename}"
-    now = time.monotonic()
+    now = time.time()
     if not force_refresh:
         with _PLAYLIST_CACHE_LOCK:
             cached = _PLAYLIST_CONTENT_CACHE.get(cache_key)
@@ -452,7 +712,8 @@ def _get_cached_remote_playlist_content(
                 return cached[1]
     content = read_remote_playlist(remote, filename)
     with _PLAYLIST_CACHE_LOCK:
-        _PLAYLIST_CONTENT_CACHE[cache_key] = (time.monotonic(), content)
+        _PLAYLIST_CONTENT_CACHE[cache_key] = (time.time(), content)
+    _persist_drive_disk_cache()
     return content
 
 
@@ -462,7 +723,8 @@ def _update_cached_playlist_after_write(
     new_filename: str,
     new_content: str,
 ) -> None:
-    now = time.monotonic()
+    _ensure_drive_disk_cache_loaded()
+    now = time.time()
     with _PLAYLIST_CACHE_LOCK:
         if old_filename and old_filename != new_filename:
             _PLAYLIST_CONTENT_CACHE.pop(f"{remote}/{old_filename}", None)
@@ -475,6 +737,7 @@ def _update_cached_playlist_after_write(
                 names.append(new_filename)
                 names.sort(key=sort_key_alpha)
                 _PLAYLIST_LIST_CACHE[remote] = (now, names)
+    _persist_drive_disk_cache()
 
 
 def _iter_local_file_range(file_path: Path, start: int, count: int):
@@ -542,9 +805,10 @@ def _validate_stream_rel_path(raw_path: str) -> tuple[str, str]:
 
 
 def _get_remote_file_size(remote: str, clean_rel: str) -> int | None:
-    """Retorna o tamanho exato (bytes) do arquivo no Drive com cache rapido em memoria."""
+    """Retorna o tamanho exato (bytes) do arquivo no Drive com cache persistente em disco + memoria."""
+    _ensure_drive_disk_cache_loaded()
     cache_key = f"{remote}/{clean_rel}"
-    now = time.monotonic()
+    now = time.time()
     with _STREAM_SIZE_LOCK:
         cached = _STREAM_SIZE_CACHE.get(cache_key)
         if cached and (now - cached[0]) < _DRIVE_CACHE_TTL:
@@ -591,7 +855,8 @@ def _get_remote_file_size(remote: str, clean_rel: str) -> int | None:
             size = int(item["Size"])
             if size > 0:
                 with _STREAM_SIZE_LOCK:
-                    _STREAM_SIZE_CACHE[cache_key] = (now, size)
+                    _STREAM_SIZE_CACHE[cache_key] = (time.time(), size)
+                _persist_drive_disk_cache()
                 return size
 
     if last_rc != 0 and last_stderr:
@@ -712,6 +977,11 @@ def set_shutdown_callback(cb: Callable[[], None] | None) -> None:
     _shutdown_callback = cb
 
 
+def set_fullscreen_callback(cb: Callable[[bool], bool] | None) -> None:
+    global _fullscreen_callback
+    _fullscreen_callback = cb
+
+
 def get_lan_ip() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -829,6 +1099,37 @@ class TrackDeleteRequest(BaseModel):
     rel_path: str
 
 
+class SmartPlaylistPreviewRequest(BaseModel):
+    query: str
+    limit: int = Field(default=150, ge=1, le=500)
+
+
+class SmartPlaylistSaveRequest(BaseModel):
+    name: str
+    tracks: list[str] = Field(default_factory=list)
+    save_local: bool = False
+
+
+class LooseTracksScanRequest(BaseModel):
+    artist: str = ""
+    all_with_loose: bool = False
+    read_tags: bool = True
+
+
+class LooseTrackApplyItem(BaseModel):
+    rel_path: str
+    artist: str = ""
+    title: str = ""
+    album: str
+    year: str = ""
+    track: int | None = None
+    cover_url: str = ""
+
+
+class LooseTracksApplyRequest(BaseModel):
+    items: list[LooseTrackApplyItem] = Field(default_factory=list)
+
+
 class LastSessionRequest(BaseModel):
     path: str = ""
     title: str = ""
@@ -847,8 +1148,30 @@ class LastSessionRequest(BaseModel):
     updatedAt: int = 0
 
 
+class UiStateUpdateRequest(BaseModel):
+    theme: str | None = None
+    accent: str | None = None
+    catalog_view: str | None = None
+    artist_albums_view: str | None = None
+    nowplaying_open: bool | None = None
+    recent_tracks: list[dict] | None = None
+    track_durations: dict[str, float] | None = None
+
+
+class WindowFullscreenRequest(BaseModel):
+    fullscreen: bool = True
+
+
 def create_app(port: int = DEFAULT_PORT) -> FastAPI:
     app = FastAPI(title="Music Fetcher Studio", version="2.0.0")
+
+    @app.middleware("http")
+    async def _revalidate_static_assets(request: Request, call_next):
+        response = await call_next(request)
+        req_path = request.url.path
+        if req_path == "/" or req_path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
     if WEB_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -918,6 +1241,16 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         threading.Thread(target=_delayed_exit, daemon=True).start()
         return {"ok": True, "message": "Servidor encerrando..."}
 
+    @app.post("/api/window/fullscreen")
+    def api_window_fullscreen(req: WindowFullscreenRequest):
+        if _fullscreen_callback is None:
+            return {"ok": True, "handled": False, "fullscreen": bool(req.fullscreen)}
+        try:
+            handled = bool(_fullscreen_callback(bool(req.fullscreen)))
+        except Exception:
+            handled = False
+        return {"ok": True, "handled": handled, "fullscreen": bool(req.fullscreen)}
+
     # --- Last Playback Session Persistence (last_session.json) ---
 
     @app.get("/api/session/last")
@@ -942,6 +1275,16 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             except OSError:
                 pass
         return {"ok": True}
+
+    @app.get("/api/ui-state")
+    def api_get_ui_state():
+        return {"state": load_ui_state_store(UI_STATE_FILE)}
+
+    @app.post("/api/ui-state")
+    def api_save_ui_state(req: UiStateUpdateRequest):
+        patch = req.model_dump(exclude_none=True)
+        saved = save_ui_state_store(patch, UI_STATE_FILE)
+        return {"ok": True, "state": saved}
 
     # --- Catalog & Drive ---
 
@@ -1015,6 +1358,32 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
 
         job_id = job_manager.start_job("catalog_refresh", _task)
         return {"job_id": job_id}
+
+    @app.get("/api/catalog/tracks/index")
+    def api_catalog_tracks_index():
+        """Retorna indice compacto de todas as faixas do catalogo local para busca 100% em memoria no frontend."""
+        cache = load_catalog_cache(CATALOG_CACHE_FILE)
+        tracks_by_artist = (cache or {}).get("tracks_by_artist") or {}
+        if not tracks_by_artist:
+            return {"total": 0, "updated_at": (cache or {}).get("updated_at"), "items": []}
+
+        items: list[list[str]] = []
+        for artist_name in sorted(tracks_by_artist.keys(), key=sort_key_alpha):
+            for rel in tracks_by_artist.get(artist_name) or []:
+                norm = str(rel or "").replace("\\", "/").lstrip("/")
+                if not norm:
+                    continue
+                parts = norm.split("/")
+                art = parts[0] if len(parts) >= 2 else artist_name
+                alb = parts[1] if len(parts) >= 3 else ""
+                fname = parts[-1]
+                title = Path(fname).stem or fname
+                items.append([norm, art, alb, title])
+        return {
+            "total": len(items),
+            "updated_at": (cache or {}).get("updated_at"),
+            "items": items,
+        }
 
     @app.get("/api/catalog/tracks/search")
     def api_search_catalog_tracks(
@@ -1301,6 +1670,16 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                 save_catalog_cache(cache, CATALOG_CACHE_FILE)
 
         tree = build_artist_album_tree(clean_artist, tracks)
+        years_cache = load_album_years_cache(ALBUM_YEARS_CACHE_FILE)
+        for alb_entry in tree.get("albums") or []:
+            cached_yr = get_cached_album_year(
+                clean_artist,
+                alb_entry.get("album") or "",
+                cache_path=ALBUM_YEARS_CACHE_FILE,
+                preloaded=years_cache,
+            )
+            if cached_yr:
+                alb_entry["year"] = cached_yr
         genre_cache = gl.load_genre_cache(gl.GENRE_CACHE_FILE)
         g_entry = gl.get_cached_entry(clean_artist, genre_cache)
         tree["genres"] = g_entry.get("genres") or []
@@ -1359,6 +1738,42 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             headers={"Cache-Control": "public, max-age=3600, must-revalidate"},
         )
 
+    @app.get("/api/album/year")
+    def api_get_album_year(
+        artist: str = Query(default=""),
+        album: str = Query(default=""),
+    ):
+        clean_artist = artist.strip()
+        clean_album = album.strip()
+        if not clean_artist or not clean_album:
+            return {"artist": clean_artist, "album": clean_album, "year": ""}
+        yr = get_or_fetch_album_year(
+            clean_artist,
+            clean_album,
+            cache_path=ALBUM_YEARS_CACHE_FILE,
+            remote=load_remote(),
+            audio_cache_dir=AUDIO_CACHE_DIR,
+            catalog_cache_path=CATALOG_CACHE_FILE,
+        )
+        return {"artist": clean_artist, "album": clean_album, "year": yr or ""}
+
+    @app.get("/api/lyrics")
+    def api_get_lyrics(
+        artist: str = "",
+        title: str = "",
+        album: str = "",
+        duration: float | None = None,
+        refresh: bool = False,
+    ):
+        return get_or_fetch_lyrics(
+            artist=artist,
+            title=title,
+            album=album,
+            duration=duration,
+            cache_dir=LYRICS_CACHE_DIR,
+            force_refresh=bool(refresh),
+        )
+
     @app.api_route("/api/stream/prefetch", methods=["GET", "POST"])
     def api_prefetch_track(path: str = Query(..., min_length=1)):
         clean_rel, _ = _validate_stream_rel_path(path)
@@ -1382,6 +1797,15 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
 
         def _bg_prefetch():
             try:
+                # Baixa prioridade: aguarda brevemente se houver streaming ao vivo ativo
+                wait_deadline = time.monotonic() + 6.0
+                while time.monotonic() < wait_deadline:
+                    with _ACTIVE_STREAM_LOCK:
+                        live_cnt = _ACTIVE_LIVE_STREAMS
+                    if live_cnt <= 0:
+                        break
+                    time.sleep(0.2)
+
                 local_file = ensure_audio_cached(
                     remote=remote,
                     rel_path=clean_rel,
@@ -1391,7 +1815,8 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                 try:
                     size = local_file.stat().st_size
                     with _STREAM_SIZE_LOCK:
-                        _STREAM_SIZE_CACHE[f"{remote}/{clean_rel}"] = (time.monotonic(), size)
+                        _STREAM_SIZE_CACHE[f"{remote}/{clean_rel}"] = (time.time(), size)
+                    _persist_drive_disk_cache()
                 except OSError:
                     pass
             except Exception:
@@ -1403,6 +1828,211 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         _PREFETCH_EXECUTOR.submit(_bg_prefetch)
         return {"ok": True, "cached": False, "status": "prefetching", "path": clean_rel}
 
+    def _build_progressive_stream_response(
+        remote: str,
+        clean_rel: str,
+        content_type: str,
+        range_header: str,
+        client_host: str,
+    ):
+        """
+        Faz streaming progressivo (chunks de 128 KB) direto do Drive via `rclone cat`
+        com suporte a Range (206 Partial Content) e gravacao paralela em cache_audio/.
+        """
+        global _ACTIVE_LIVE_STREAMS
+
+        total_size = _get_remote_file_size(remote, clean_rel)
+        headers: dict[str, str] = {
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, max-age=3600",
+        }
+
+        start = 0
+        count: int | None = None
+        status_code = 200
+        is_full_from_start = True
+
+        if range_header and total_size is not None and total_size > 0:
+            start, end = _parse_http_range(range_header, total_size)
+            count = end - start + 1
+            status_code = 206
+            headers["Content-Range"] = f"bytes {start}-{end}/{total_size}"
+            headers["Content-Length"] = str(count)
+            is_full_from_start = start == 0 and end == (total_size - 1)
+        elif total_size is not None and total_size > 0:
+            headers["Content-Length"] = str(total_size)
+            count = total_size
+            is_full_from_start = True
+
+        cmd = ["rclone", "cat", *RCLONE_STREAM_FAST_FLAGS]
+        if start > 0:
+            cmd.extend(["--offset", str(start)])
+        if count is not None and not is_full_from_start:
+            cmd.extend(["--count", str(count)])
+        cmd.append(f"{remote}/{clean_rel}")
+
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                bufsize=STREAM_CHUNK_SIZE,
+                creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
+                startupinfo=_build_silent_startupinfo(),
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=503, detail="Executavel 'rclone' nao encontrado no PATH.") from exc
+        except OSError as exc:
+            raise HTTPException(status_code=502, detail=f"Falha ao iniciar streaming: {exc}") from exc
+
+        stream_key = f"{client_host}:{clean_rel.casefold()}"
+        _register_stream_process(stream_key, proc, cancel_previous=True)
+
+        # Le o primeiro chunk imediatamente para validar erro/404 antes de abrir o stream HTTP
+        first_chunk = b""
+        try:
+            if proc.stdout is not None:
+                read_len = min(STREAM_CHUNK_SIZE, count) if count is not None else STREAM_CHUNK_SIZE
+                first_chunk = proc.stdout.read(read_len)
+        except Exception:
+            first_chunk = b""
+
+        if not first_chunk:
+            stderr_txt = ""
+            try:
+                if proc.stderr is not None:
+                    stderr_txt = proc.stderr.read().decode("utf-8", errors="replace").strip()
+            except Exception:
+                pass
+            rc = proc.poll()
+            _unregister_stream_process(stream_key, proc)
+            _close_stream_process(proc)
+            err = format_rclone_error(stderr_txt, rc if rc is not None else 1, f"fazer streaming de '{clean_rel}'")
+            msg_low = err.message.lower()
+            det_low = (err.detail or "").lower()
+            if "nao encontrado" in msg_low or "not found" in det_low:
+                raise HTTPException(status_code=404, detail=err.message)
+            raise HTTPException(status_code=502, detail=err.message)
+
+        # Prepara caminho temporario para salvar no cache_audio/ em paralelo se vier do inicio ao fim
+        cache_dir = AUDIO_CACHE_DIR
+        final_cache_path: Path | None = None
+        tmp_part_path: Path | None = None
+        if is_full_from_start:
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                final_cache_path = make_audio_cache_path(clean_rel, cache_dir=cache_dir)
+                tmp_part_path = cache_dir / f".{final_cache_path.name}.{uuid.uuid4().hex[:8]}.part"
+            except OSError:
+                tmp_part_path = None
+
+        with _ACTIVE_STREAM_LOCK:
+            _ACTIVE_LIVE_STREAMS += 1
+
+        def _stream_generator():
+            global _ACTIVE_LIVE_STREAMS
+            part_fh = None
+            bytes_sent = 0
+            completed_eof = False
+            try:
+                if tmp_part_path is not None:
+                    try:
+                        part_fh = open(tmp_part_path, "wb")
+                    except OSError:
+                        part_fh = None
+                chunk = first_chunk
+                while chunk:
+                    if count is not None and bytes_sent + len(chunk) > count:
+                        chunk = chunk[: count - bytes_sent]
+                    if part_fh is not None:
+                        try:
+                            part_fh.write(chunk)
+                        except OSError:
+                            try:
+                                part_fh.close()
+                            except OSError:
+                                pass
+                            part_fh = None
+                    bytes_sent += len(chunk)
+                    yield chunk
+                    if count is not None and bytes_sent >= count:
+                        completed_eof = True
+                        break
+                    if proc.stdout is None:
+                        completed_eof = True
+                        break
+                    next_len = (
+                        min(STREAM_CHUNK_SIZE, count - bytes_sent)
+                        if count is not None
+                        else STREAM_CHUNK_SIZE
+                    )
+                    chunk = proc.stdout.read(next_len)
+                else:
+                    completed_eof = True
+            finally:
+                with _ACTIVE_STREAM_LOCK:
+                    _ACTIVE_LIVE_STREAMS = max(0, _ACTIVE_LIVE_STREAMS - 1)
+                _unregister_stream_process(stream_key, proc)
+                rc = proc.poll()
+                if completed_eof and rc is None:
+                    try:
+                        rc = proc.wait(timeout=2.0)
+                    except Exception:
+                        rc = None
+                _close_stream_process(proc)
+
+                if part_fh is not None:
+                    try:
+                        part_fh.close()
+                    except OSError:
+                        pass
+                    part_fh = None
+
+                # Promove .part para cache_audio/ somente se o arquivo completo chegou sem abortar
+                if (
+                    tmp_part_path is not None
+                    and final_cache_path is not None
+                    and completed_eof
+                    and bytes_sent > 0
+                    and (rc in (0, None))
+                    and (total_size is None or bytes_sent == total_size)
+                ):
+                    try:
+                        if not final_cache_path.is_file() or final_cache_path.stat().st_size == 0:
+                            os.replace(tmp_part_path, final_cache_path)
+                            touch_cache_file(final_cache_path)
+                            with _STREAM_SIZE_LOCK:
+                                _STREAM_SIZE_CACHE[f"{remote}/{clean_rel}"] = (time.time(), bytes_sent)
+                            _persist_drive_disk_cache()
+                            threading.Thread(
+                                target=enforce_lru_limit,
+                                kwargs={
+                                    "cache_dir": cache_dir,
+                                    "max_bytes": AUDIO_CACHE_MAX_BYTES,
+                                    "protect_path": final_cache_path,
+                                },
+                                daemon=True,
+                            ).start()
+                        else:
+                            tmp_part_path.unlink(missing_ok=True)
+                    except OSError:
+                        try:
+                            tmp_part_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                elif tmp_part_path is not None:
+                    try:
+                        tmp_part_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+        return StreamingResponse(
+            _stream_generator(),
+            status_code=status_code,
+            media_type=content_type,
+            headers=headers,
+        )
+
     @app.api_route("/api/stream", methods=["GET", "HEAD"])
     def api_stream_track(
         request: Request,
@@ -1412,11 +2042,24 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         remote = load_remote()
         method = str(getattr(request, "method", "GET") or "GET").upper()
         range_header = request.headers.get("range", "").strip() if request is not None else ""
+        client_host = str(getattr(getattr(request, "client", None), "host", None) or "local")
+
+        cached = get_cached_audio_path(clean_rel, cache_dir=AUDIO_CACHE_DIR, touch=(method != "HEAD"))
+        if cached is not None:
+            try:
+                size = cached.stat().st_size
+                with _STREAM_SIZE_LOCK:
+                    _STREAM_SIZE_CACHE[f"{remote}/{clean_rel}"] = (time.time(), size)
+            except OSError:
+                pass
+            return _build_local_audio_response(
+                cached,
+                content_type,
+                range_header=range_header,
+                method=method,
+            )
 
         if method == "HEAD":
-            cached = get_cached_audio_path(clean_rel, cache_dir=AUDIO_CACHE_DIR, touch=False)
-            if cached is not None:
-                return _build_local_audio_response(cached, content_type, method="HEAD")
             total_size = _get_remote_file_size(remote, clean_rel)
             headers: dict[str, str] = {
                 "Accept-Ranges": "bytes",
@@ -1426,34 +2069,12 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                 headers["Content-Length"] = str(total_size)
             return Response(status_code=200, media_type=content_type, headers=headers)
 
-        try:
-            local_file = ensure_audio_cached(
-                remote=remote,
-                rel_path=clean_rel,
-                cache_dir=AUDIO_CACHE_DIR,
-                max_bytes=AUDIO_CACHE_MAX_BYTES,
-            )
-        except RcloneError as err:
-            msg_low = err.message.lower()
-            det_low = (err.detail or "").lower()
-            if "nao encontrado no path" in msg_low:
-                raise HTTPException(status_code=503, detail=err.message)
-            if "nao encontrado" in msg_low or "not found" in det_low:
-                raise HTTPException(status_code=404, detail=err.message)
-            raise HTTPException(status_code=502, detail=err.message)
-
-        try:
-            size = local_file.stat().st_size
-            with _STREAM_SIZE_LOCK:
-                _STREAM_SIZE_CACHE[f"{remote}/{clean_rel}"] = (time.monotonic(), size)
-        except OSError:
-            pass
-
-        return _build_local_audio_response(
-            local_file,
-            content_type,
+        return _build_progressive_stream_response(
+            remote=remote,
+            clean_rel=clean_rel,
+            content_type=content_type,
             range_header=range_header,
-            method="GET",
+            client_host=client_host,
         )
 
     # --- Genres & Playlists ---
@@ -2083,6 +2704,88 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             "cola": format_artists_cola(all_artists),
         }
 
+    # --- Smart Playlist Builder ---
+
+    @app.post("/api/playlists/smart-preview")
+    def api_smart_playlist_preview(req: SmartPlaylistPreviewRequest):
+        q = req.query.strip()
+        if not q:
+            raise HTTPException(status_code=400, detail="Descreva a playlist (ex: 'rock anos 70', 'punk 90', 'mpb calmo').")
+        cache = load_catalog_cache(CATALOG_CACHE_FILE)
+        if not cache:
+            raise HTTPException(status_code=400, detail="Catálogo local ainda não sincronizado. Atualize na aba Catálogo & Drive.")
+        genre_cache = gl.load_genre_cache(gl.GENRE_CACHE_FILE)
+        return build_smart_playlist_preview(q, cache, genre_cache, limit=req.limit)
+
+    @app.post("/api/playlists/smart-save")
+    def api_smart_playlist_save(req: SmartPlaylistSaveRequest):
+        if not req.name.strip():
+            raise HTTPException(status_code=400, detail="Informe o nome da playlist.")
+        if not req.tracks:
+            raise HTTPException(status_code=400, detail="Adicione ao menos uma faixa antes de salvar.")
+
+        config = load_config()
+        remote = load_remote(config)
+
+        seen_keys: set[str] = set()
+        normalized_lines: list[str] = []
+        artists_set: set[str] = set()
+        for raw in req.tracks:
+            clean = normalize_rel_track_path(raw)
+            if not clean:
+                continue
+            key = normalize_track_key(clean)
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            m3u_line = to_musicolet_rel_path(clean)
+            normalized_lines.append(m3u_line)
+            art = extract_artist_from_track_line(m3u_line)
+            if art:
+                artists_set.add(art)
+
+        if not normalized_lines:
+            raise HTTPException(status_code=400, detail="Nenhuma faixa válida para salvar na playlist.")
+
+        all_artists = sorted(artists_set, key=sort_key_alpha)
+        filename = sanitize_playlist_filename(req.name, force_m3u8=True)
+        content = build_m3u8_content(all_artists, normalized_lines)
+        try:
+            saved = write_and_upload_playlist(
+                filename=filename,
+                content=content,
+                remote=remote,
+                config=config,
+                save_local=req.save_local,
+            )
+            _update_cached_playlist_after_write(remote, None, filename, content)
+        except RcloneError as err:
+            raise HTTPException(status_code=502, detail=err.message)
+
+        track_items = [parse_playlist_track_item(line) for line in normalized_lines]
+        # Atualiza cache em disco de resumo para ja aparecer na Home
+        disk_cache = load_playlists_summary_disk_cache(PLAYLISTS_SUMMARY_CACHE_FILE)
+        summaries = list((disk_cache or {}).get("playlists") or [])
+        display = re.sub(r"\.m3u8?$", "", filename, flags=re.IGNORECASE).strip() or filename
+        new_summary = {
+            "filename": filename,
+            "display_name": display,
+            "track_count": len(track_items),
+            "mosaic_covers": build_playlist_mosaic_covers(track_items, limit=4),
+        }
+        summaries = [s for s in summaries if str(s.get("filename", "")).lower() != filename.lower()]
+        summaries.append(new_summary)
+        summaries.sort(key=lambda s: str(s.get("display_name", "")).casefold())
+        save_playlists_summary_disk_cache(remote, summaries, PLAYLISTS_SUMMARY_CACHE_FILE)
+
+        return {
+            **saved,
+            "display_name": display,
+            "total_tracks": len(track_items),
+            "artists": all_artists,
+            "cola": format_artists_cola(all_artists),
+        }
+
     # --- Downloads ---
 
     @app.post("/api/downloads")
@@ -2161,6 +2864,72 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             )
 
         job_id = job_manager.start_job("catalog_audit", _task)
+        return {"job_id": job_id}
+
+    @app.get("/api/maintenance/loose-tracks/artists")
+    def api_loose_tracks_artists():
+        items = list_artists_with_loose_tracks(CATALOG_CACHE_FILE)
+        return {
+            "total_artists": len(items),
+            "total_loose": sum(it["loose_count"] for it in items),
+            "artists": items,
+        }
+
+    @app.post("/api/maintenance/loose-tracks/scan")
+    def api_scan_loose_tracks(req: LooseTracksScanRequest):
+        config = load_config()
+        remote = load_remote(config)
+
+        def _task(log_cb):
+            return scan_loose_tracks_for_organization(
+                remote=remote,
+                artist=req.artist,
+                all_with_loose=req.all_with_loose,
+                read_tags=req.read_tags,
+                audio_cache_dir=AUDIO_CACHE_DIR,
+                catalog_cache_path=CATALOG_CACHE_FILE,
+                log_cb=log_cb,
+            )
+
+        job_id = job_manager.start_job("scan_loose_tracks", _task)
+        return {"job_id": job_id}
+
+    @app.post("/api/maintenance/loose-tracks/apply")
+    def api_apply_loose_tracks(req: LooseTracksApplyRequest):
+        if not req.items:
+            raise HTTPException(status_code=400, detail="Selecione ao menos uma faixa para organizar.")
+        config = load_config()
+        remote = load_remote(config)
+
+        def _task(log_cb):
+            res = apply_loose_tracks_organization(
+                remote=remote,
+                items=[it.model_dump() for it in req.items],
+                config=config,
+                audio_cache_dir=AUDIO_CACHE_DIR,
+                catalog_cache_path=CATALOG_CACHE_FILE,
+                covers_cache_dir=COVERS_CACHE_DIR,
+                log_cb=log_cb,
+            )
+            for mv in res.get("moved") or []:
+                with _STREAM_SIZE_LOCK:
+                    _STREAM_SIZE_CACHE.pop(f"{remote}/{mv['old_path']}", None)
+                    _STREAM_SIZE_CACHE.pop(f"{remote}/{mv['new_path']}", None)
+                _update_favorites_on_track_change(
+                    mv["old_path"],
+                    {
+                        "path": mv["new_path"],
+                        "m3u_line": to_musicolet_rel_path(mv["new_path"]),
+                        "title": mv["title"],
+                        "artist": mv["artist"],
+                        "album": mv["album"],
+                        "filename": Path(mv["new_path"]).name,
+                    },
+                    fav_path=FAVORITES_FILE,
+                )
+            return res
+
+        job_id = job_manager.start_job("apply_loose_tracks", _task)
         return {"job_id": job_id}
 
     # --- Jobs ---

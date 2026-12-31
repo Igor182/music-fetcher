@@ -17,18 +17,30 @@ from core.catalog import (
 from core.downloader import _build_silent_startupinfo
 
 AUDIO_CACHE_DIR = BASE_DIR / "cache_audio"
-AUDIO_CACHE_MAX_BYTES = 1024 * 1024 * 1024  # 1 GB (1024 MB)
+AUDIO_CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB (4096 MB)
 RCLONE_CACHE_DOWNLOAD_TIMEOUT = 180.0
+RCLONE_STREAM_FAST_FLAGS = (
+    "--buffer-size",
+    "32M",
+    "--low-level-retries",
+    "2",
+    "--retries",
+    "2",
+    "--contimeout",
+    "12s",
+)
 RCLONE_CACHE_FAST_FLAGS = (
     "--no-traverse",
     "--no-check-dest",
     "--ignore-times",
+    "--buffer-size",
+    "32M",
     "--retries",
     "2",
     "--low-level-retries",
-    "3",
+    "2",
     "--contimeout",
-    "15s",
+    "12s",
 )
 STALE_PART_MAX_AGE_SECONDS = 3600.0
 
@@ -104,7 +116,7 @@ def enforce_lru_limit(
 ) -> dict:
     """
     Aplica politica LRU em cache_audio/: remove os arquivos menos recentemente acessados
-    (menor mtime) ate que o tamanho total fique <= max_bytes (padrao 1 GB).
+    (menor mtime) ate que o tamanho total fique <= max_bytes (padrao 4 GB).
     """
     if not cache_dir.is_dir():
         return {"total_bytes": 0, "file_count": 0, "evicted_count": 0, "evicted_bytes": 0}
@@ -219,7 +231,7 @@ def ensure_audio_cached(
     - Se ja existir, atualiza mtime e retorna imediatamente.
     - Usa lock por path para evitar downloads duplicados em requisicoes simultaneas.
     - Baixa para arquivo temporario .part e move atomicamente para evitar corrupcao.
-    - Aplica limpeza LRU de 1 GB apos salvar.
+    - Aplica limpeza LRU de 4 GB apos salvar.
     """
     clean_rel = normalize_cache_rel_path(rel_path)
     if not clean_rel:

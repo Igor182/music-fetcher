@@ -472,3 +472,367 @@ def write_and_upload_playlist(
         "remote_path": f"{remote}/Playlists/{filename}",
         "local_path": local_saved_path,
     }
+
+
+SMART_KNOWN_GENRES = (
+    "pop punk",
+    "punk rock",
+    "skate punk",
+    "post punk",
+    "hard rock",
+    "classic rock",
+    "alternative rock",
+    "alternative metal",
+    "rock nacional",
+    "nu metal",
+    "heavy metal",
+    "thrash metal",
+    "death metal",
+    "black metal",
+    "bossa nova",
+    "hip hop",
+    "old school",
+    "singer-songwriter",
+    "soft rock",
+    "indie rock",
+    "folk rock",
+    "blues rock",
+    "psychedelic rock",
+    "progressive rock",
+    "rock",
+    "punk",
+    "hardcore",
+    "metal",
+    "grunge",
+    "rap",
+    "mpb",
+    "reggae",
+    "ska",
+    "jazz",
+    "blues",
+    "pop",
+    "indie",
+    "alternativo",
+    "alternative",
+    "funk",
+    "soul",
+    "folk",
+    "country",
+    "emo",
+    "samba",
+    "pagode",
+    "sertanejo",
+    "forro",
+    "eletronica",
+    "electronic",
+)
+
+SMART_MOOD_EXPANSIONS: dict[str, dict] = {
+    "calmo": {
+        "genres": ["acoustic", "folk", "mpb", "bossa nova", "jazz", "soul", "soft rock", "indie", "singer-songwriter", "ambient"],
+        "keywords": ["acoustic", "acustico", "unplugged", "ballad", "slow"],
+        "label": "Calmo",
+    },
+    "suave": {
+        "genres": ["acoustic", "folk", "mpb", "bossa nova", "jazz", "soul", "soft rock", "indie"],
+        "keywords": ["acoustic", "acustico", "unplugged"],
+        "label": "Suave",
+    },
+    "relax": {
+        "genres": ["acoustic", "folk", "mpb", "bossa nova", "jazz", "soul", "soft rock", "ambient", "reggae"],
+        "keywords": ["acoustic", "acustico", "unplugged"],
+        "label": "Relax",
+    },
+    "tranquilo": {
+        "genres": ["acoustic", "folk", "mpb", "bossa nova", "jazz", "soul", "reggae", "indie"],
+        "keywords": ["acoustic", "acustico", "unplugged"],
+        "label": "Tranquilo",
+    },
+    "chill": {
+        "genres": ["acoustic", "folk", "bossa nova", "jazz", "soul", "reggae", "ambient", "indie"],
+        "keywords": ["acoustic", "acustico", "unplugged"],
+        "label": "Chill",
+    },
+    "pesado": {
+        "genres": ["metal", "heavy metal", "thrash metal", "nu metal", "hardcore", "hard rock", "punk"],
+        "keywords": [],
+        "label": "Pesado",
+    },
+    "treino": {
+        "genres": ["metal", "hard rock", "punk", "hardcore", "nu metal", "rap", "hip hop"],
+        "keywords": [],
+        "label": "Treino",
+    },
+    "energia": {
+        "genres": ["punk", "pop punk", "hard rock", "metal", "hardcore", "ska", "rock"],
+        "keywords": [],
+        "label": "Energia",
+    },
+    "classico": {
+        "genres": ["classic rock", "old school", "blues", "jazz", "soul", "rock"],
+        "keywords": [],
+        "max_year_hint": 1995,
+        "label": "Clássico",
+    },
+    "classic": {
+        "genres": ["classic rock", "old school", "blues", "jazz", "soul", "rock"],
+        "keywords": [],
+        "max_year_hint": 1995,
+        "label": "Clássico",
+    },
+}
+
+SMART_TRACK_KEYWORD_RULES: dict[str, list[str]] = {
+    "acustico": ["acustico", "acoustic", "unplugged"],
+    "acoustic": ["acustico", "acoustic", "unplugged"],
+    "unplugged": ["unplugged", "acustico", "acoustic"],
+    "ao vivo": ["ao vivo", "live", "unplugged", "concert"],
+    "live": ["live", "ao vivo", "concert"],
+    "remaster": ["remaster", "remastered"],
+    "deluxe": ["deluxe"],
+    "instrumental": ["instrumental"],
+}
+
+
+def parse_smart_playlist_query(
+    query: str,
+    catalog_artists: list[str] | None = None,
+) -> dict:
+    """Interpreta uma descricao natural (ex: 'rock anos 70', 'punk 90', 'mpb calmo') em filtros estruturados."""
+    raw = str(query or "").strip()
+    plain = strip_accents(raw).lower()
+
+    # 1. Decada ou intervalo de anos
+    year_min: int | None = None
+    year_max: int | None = None
+
+    m_range = re.search(r"\b(19\d{2}|20\d{2})\s*[-–a]\s*(19\d{2}|20\d{2})\b", plain)
+    if m_range:
+        y1, y2 = int(m_range.group(1)), int(m_range.group(2))
+        year_min, year_max = min(y1, y2), max(y1, y2)
+    else:
+        m_dec4 = re.search(r"\b(?:anos\s+|decada\s+de\s+)?(19[5-9]0|20[0-2]0)s?\b", plain)
+        m_dec2 = re.search(r"\b(?:anos\s+|decada\s+de\s+)?([5-9]0|00|10|20)s\b", plain)
+        m_anos2 = re.search(r"\b(?:anos|decada\s+de)\s+([5-9]0|00|10|20)\b", plain)
+        m_bare2 = re.search(r"(?:^|\s)(60|70|80|90)(?:\s|$)", plain)
+        m_year4 = re.search(r"\b(19\d{2}|20\d{2})\b", plain)
+
+        if m_dec4:
+            base = int(m_dec4.group(1))
+            year_min, year_max = base, base + 9
+        elif m_dec2:
+            d = int(m_dec2.group(1))
+            base = (2000 + d) if d <= 20 else (1900 + d)
+            year_min, year_max = base, base + 9
+        elif m_anos2:
+            d = int(m_anos2.group(1))
+            base = (2000 + d) if d <= 20 else (1900 + d)
+            year_min, year_max = base, base + 9
+        elif m_bare2:
+            d = int(m_bare2.group(1))
+            year_min, year_max = 1900 + d, 1909 + d
+        elif m_year4:
+            y = int(m_year4.group(1))
+            year_min, year_max = y, y
+
+    # 2. Origem (nacional / internacional)
+    origin_mode = "todos"
+    if re.search(r"\b(nacional|nacionais|brasileir[ao]s?|brasil|br|mpb|bossa nova|samba|pagode|sertanejo|forro)\b", plain):
+        origin_mode = "nacional"
+    elif re.search(r"\b(internacional|internacionais|gring[ao]s?|estrangeir[ao]s?|usa|americano|britanico)\b", plain):
+        origin_mode = "internacional"
+
+    # 3. Formato de audio
+    audio_format = ""
+    m_fmt = re.search(r"\b(flac|m4a|mp3|opus|ogg|wav)\b", plain)
+    if m_fmt:
+        audio_format = m_fmt.group(1).lower()
+
+    # 4. Generos explicitos
+    genres: list[str] = []
+    consumed_text = plain
+    for g in SMART_KNOWN_GENRES:
+        if re.search(rf"(?<![a-z0-9]){re.escape(g)}(?![a-z0-9])", consumed_text):
+            mapped = "alternative" if g == "alternativo" else ("electronic" if g == "eletronica" else g)
+            if mapped not in genres:
+                genres.append(mapped)
+            consumed_text = re.sub(rf"(?<![a-z0-9]){re.escape(g)}(?![a-z0-9])", " ", consumed_text)
+
+    # 5. Palavras-chave de faixa (acustico, ao vivo, remaster, instrumental)
+    track_keywords: list[str] = []
+    for kw_key, kw_variants in SMART_TRACK_KEYWORD_RULES.items():
+        if re.search(rf"(?<![a-z0-9]){re.escape(kw_key)}(?![a-z0-9])", plain):
+            for v in kw_variants:
+                if v not in track_keywords:
+                    track_keywords.append(v)
+
+    # 6. Clima / Mood (expande generos ou keywords se nao contradizer generos pedidos)
+    moods: list[str] = []
+    mood_genres: list[str] = []
+    mood_keywords: list[str] = []
+    for mood_word, spec in SMART_MOOD_EXPANSIONS.items():
+        if re.search(rf"(?<![a-z0-9]){re.escape(mood_word)}(?![a-z0-9])", plain):
+            moods.append(spec["label"])
+            for mg in spec.get("genres") or []:
+                if mg not in mood_genres:
+                    mood_genres.append(mg)
+            for mk in spec.get("keywords") or []:
+                if mk not in mood_keywords:
+                    mood_keywords.append(mk)
+            if year_min is None and spec.get("max_year_hint"):
+                year_max = int(spec["max_year_hint"])
+
+    # 7. Artistas mencionados explicitamente no prompt
+    matched_artists: list[str] = []
+    if catalog_artists:
+        for art in catalog_artists:
+            art_plain = strip_accents(art).lower().strip()
+            if len(art_plain) >= 3 and re.search(rf"(?<![a-z0-9]){re.escape(art_plain)}(?![a-z0-9])", plain):
+                matched_artists.append(art)
+
+    # 8. Palavras livres restantes (caso o usuario digite um termo que nao e genero/ano/artista conhecido)
+    stopwords = {
+        "anos", "ano", "decada", "de", "da", "do", "dos", "das", "para", "pra", "com", "sem",
+        "musica", "musicas", "faixa", "faixas", "playlist", "mix", "som", "sons", "e", "ou",
+        "nacional", "nacionais", "brasileiro", "brasileira", "brasil", "br", "internacional",
+        "internacionais", "flac", "mp3", "m4a", "opus", "ao", "vivo", "live", "acustico",
+        "acoustic", "unplugged", "remaster", "deluxe", "instrumental",
+        *SMART_MOOD_EXPANSIONS.keys(),
+    }
+    free_tokens: list[str] = []
+    if not genres and not matched_artists and not moods and not track_keywords and year_min is None and year_max is None and not audio_format:
+        for tok in re.findall(r"[a-z0-9]+", plain):
+            if len(tok) >= 2 and tok not in stopwords:
+                free_tokens.append(tok)
+
+    suggested_name = " ".join(w.capitalize() for w in raw.split()) if raw else "Playlist Inteligente"
+
+    return {
+        "query": raw,
+        "suggested_name": suggested_name[:60],
+        "genres": genres,
+        "moods": moods,
+        "mood_genres": mood_genres,
+        "mood_keywords": mood_keywords,
+        "origin_mode": origin_mode,
+        "year_min": year_min,
+        "year_max": year_max,
+        "audio_format": audio_format,
+        "track_keywords": track_keywords,
+        "artists": matched_artists,
+        "free_tokens": free_tokens,
+    }
+
+
+def build_smart_playlist_preview(
+    query: str,
+    catalog_cache: dict,
+    genre_cache: dict,
+    limit: int = 150,
+) -> dict:
+    """Gera previa inteligente de faixas a partir de uma descricao em linguagem natural."""
+    import genre_lookup as gl
+
+    all_artists: list[str] = list((catalog_cache or {}).get("artists") or [])
+    tracks_by_artist: dict[str, list[str]] = (catalog_cache or {}).get("tracks_by_artist") or {}
+    if not all_artists and tracks_by_artist:
+        all_artists = sorted(tracks_by_artist.keys(), key=sort_key_alpha)
+
+    parsed = parse_smart_playlist_query(query, catalog_artists=all_artists)
+
+    # Determina artistas elegiveis
+    if parsed["artists"]:
+        candidate_artists = list(parsed["artists"])
+    elif parsed["genres"]:
+        genre_query = ", ".join(parsed["genres"])
+        matches = gl.filter_artists_by_genres(all_artists, genre_cache, genre_query, origin_mode=parsed["origin_mode"])
+        candidate_artists = [m["artist"] for m in matches]
+    elif parsed["mood_genres"]:
+        genre_query = ", ".join(parsed["mood_genres"])
+        matches = gl.filter_artists_by_genres(all_artists, genre_cache, genre_query, origin_mode=parsed["origin_mode"])
+        candidate_artists = [m["artist"] for m in matches]
+    elif parsed["origin_mode"] != "todos":
+        candidate_artists = []
+        for art in all_artists:
+            entry = gl.get_cached_entry(art, genre_cache)
+            is_br = entry.get("nacional") is True
+            if parsed["origin_mode"] == "nacional" and is_br:
+                candidate_artists.append(art)
+            elif parsed["origin_mode"] == "internacional" and not is_br:
+                candidate_artists.append(art)
+    else:
+        candidate_artists = list(all_artists)
+
+    year_min = parsed["year_min"]
+    year_max = parsed["year_max"]
+    fmt = parsed["audio_format"]
+    kw_strict = parsed["track_keywords"]
+    kw_mood = parsed["mood_keywords"]
+    free_tokens = parsed["free_tokens"]
+
+    def _collect_tracks(artists_pool: list[str], require_year: bool, require_mood_kw: bool) -> list[dict]:
+        found: list[dict] = []
+        for art in artists_pool:
+            for rel in tracks_by_artist.get(art) or []:
+                clean = normalize_rel_track_path(rel)
+                if not clean or not clean.lower().endswith(AUDIO_EXTENSIONS):
+                    continue
+                if fmt and Path(clean).suffix.lower().lstrip(".") != fmt:
+                    continue
+
+                plain_path = strip_accents(clean).lower()
+                if free_tokens and not all(tok in plain_path for tok in free_tokens):
+                    continue
+                if kw_strict and not any(kw in plain_path for kw in kw_strict):
+                    continue
+                if require_mood_kw and kw_mood and not any(kw in plain_path for kw in kw_mood):
+                    continue
+
+                if require_year and (year_min is not None or year_max is not None):
+                    years = [int(y) for y in YEAR_RE.findall(clean)]
+                    if not years:
+                        continue
+                    if not any(
+                        (year_min is None or y >= year_min) and (year_max is None or y <= year_max)
+                        for y in years
+                    ):
+                        continue
+
+                found.append(parse_playlist_track_item(clean))
+        return found
+
+    # Se usuario pediu genero + mood (ex: "mpb calmo"), prioriza faixas que batem mood keyword, depois expande pro genero
+    has_both_genre_and_mood = bool(parsed["genres"] and kw_mood)
+    matched_tracks = _collect_tracks(candidate_artists, require_year=True, require_mood_kw=has_both_genre_and_mood)
+    relaxed_note = ""
+
+    if has_both_genre_and_mood and len(matched_tracks) < 12:
+        broader = _collect_tracks(candidate_artists, require_year=True, require_mood_kw=False)
+        seen_paths = {t["path"].lower() for t in matched_tracks}
+        for t in broader:
+            if t["path"].lower() not in seen_paths:
+                seen_paths.add(t["path"].lower())
+                matched_tracks.append(t)
+
+    # Se filtro de ano/decada nao encontrou nada (ex: pastas sem ano no nome) mas havia genero/artista, informa
+    if not matched_tracks and (year_min is not None or year_max is not None) and (parsed["genres"] or parsed["artists"]):
+        relaxed_note = "Nenhuma pasta trazia esse ano no nome; considere organizar/datar os álbuns ou ajustar o filtro."
+
+    total_found = len(matched_tracks)
+    return {
+        "query": parsed["query"],
+        "suggested_name": parsed["suggested_name"],
+        "filters": {
+            "genres": parsed["genres"] or (parsed["mood_genres"][:4] if parsed["moods"] else []),
+            "moods": parsed["moods"],
+            "origin_mode": parsed["origin_mode"],
+            "year_min": year_min,
+            "year_max": year_max,
+            "audio_format": fmt,
+            "track_keywords": kw_strict,
+            "artists": parsed["artists"],
+        },
+        "note": relaxed_note,
+        "total": total_found,
+        "tracks": matched_tracks[:limit],
+    }

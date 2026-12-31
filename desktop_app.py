@@ -42,11 +42,19 @@ from pathlib import Path
 import uvicorn
 
 from core.catalog import BASE_DIR, BUNDLE_DIR
-from web_server import DEFAULT_HOST, DEFAULT_PORT, create_app, get_lan_ip, set_shutdown_callback
+from web_server import (
+    DEFAULT_HOST,
+    DEFAULT_PORT,
+    create_app,
+    get_lan_ip,
+    set_fullscreen_callback,
+    set_shutdown_callback,
+)
 
 WINDOW_TITLE = "Music Fetcher Studio"
 APP_USER_MODEL_ID = "IgorMelo.MusicFetcher.Studio.2"
 WINDOW_STATE_FILE = BASE_DIR / "window_state.json"
+WEBVIEW_STORAGE_DIR = BASE_DIR / "webview_profile"
 DEFAULT_WINDOW_WIDTH = 1320
 DEFAULT_WINDOW_HEIGHT = 860
 MIN_WINDOW_WIDTH = 900
@@ -418,6 +426,8 @@ def attach_window_state_persistence(
         save_window_state(snapshot, state_path)
 
     def _on_moved(x, y):
+        if getattr(window, "_music_fetcher_fullscreen", False):
+            return
         try:
             ix, iy = int(x), int(y)
         except (TypeError, ValueError):
@@ -434,6 +444,8 @@ def attach_window_state_persistence(
         _schedule_save()
 
     def _on_resized(width, height):
+        if getattr(window, "_music_fetcher_fullscreen", False):
+            return
         try:
             iw, ih = int(width), int(height)
         except (TypeError, ValueError):
@@ -450,6 +462,8 @@ def attach_window_state_persistence(
         _schedule_save()
 
     def _on_maximized():
+        if getattr(window, "_music_fetcher_fullscreen", False):
+            return
         with lock:
             tracked["maximized"] = True
             flags["minimized"] = False
@@ -461,6 +475,8 @@ def attach_window_state_persistence(
             flags["minimized"] = True
 
     def _on_restored():
+        if getattr(window, "_music_fetcher_fullscreen", False):
+            return
         with lock:
             tracked["maximized"] = False
             flags["minimized"] = False
@@ -468,8 +484,9 @@ def attach_window_state_persistence(
         _flush_now()
 
     def _on_closing():
-        with lock:
-            _sync_tracked_from_window_before_save(window, tracked, flags)
+        if not getattr(window, "_music_fetcher_fullscreen", False):
+            with lock:
+                _sync_tracked_from_window_before_save(window, tracked, flags)
         _flush_now()
 
     events = getattr(window, "events", None)
@@ -549,6 +566,152 @@ def apply_windows_window_icon(window_title: str, icon_path: Path) -> None:
         pass
 
 
+def _find_window_hwnd(window=None, window_title: str = WINDOW_TITLE) -> int:
+    if os.name != "nt":
+        return 0
+    if window is not None:
+        try:
+            native = getattr(window, "native", None)
+            if native is not None and hasattr(native, "Handle"):
+                h = int(native.Handle.ToInt64())
+                if h:
+                    return h
+        except Exception:
+            pass
+    try:
+        return int(ctypes.windll.user32.FindWindowW(None, window_title) or 0)
+    except Exception:
+        return 0
+
+
+def _apply_windows_borderless_fullscreen(
+    hwnd: int,
+    want_fs: bool,
+    saved_state: dict,
+) -> bool:
+    """Alterna tela cheia real (sem barra de titulo e cobrindo a barra de tarefas) via Win32.
+
+    Funciona de forma confiavel mesmo quando a janela ja estava Maximizada (caso em que
+    WinForms FormBorderStyle=None + WindowState=Maximized falha em recalcular os limites).
+    """
+    if os.name != "nt" or not hwnd:
+        return False
+    try:
+        user32 = ctypes.windll.user32
+
+        class _POINT(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+        class _RECT(ctypes.Structure):
+            _fields_ = [
+                ("left", ctypes.c_long),
+                ("top", ctypes.c_long),
+                ("right", ctypes.c_long),
+                ("bottom", ctypes.c_long),
+            ]
+
+        class _WINDOWPLACEMENT(ctypes.Structure):
+            _fields_ = [
+                ("length", ctypes.c_uint),
+                ("flags", ctypes.c_uint),
+                ("showCmd", ctypes.c_uint),
+                ("ptMinPosition", _POINT),
+                ("ptMaxPosition", _POINT),
+                ("rcNormalPosition", _RECT),
+            ]
+
+        class _MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.c_ulong),
+                ("rcMonitor", _RECT),
+                ("rcWork", _RECT),
+                ("dwFlags", ctypes.c_ulong),
+            ]
+
+        GWL_STYLE = -16
+        GWL_EXSTYLE = -20
+        WS_CAPTION = 0x00C00000
+        WS_THICKFRAME = 0x00040000
+        WS_MINIMIZEBOX = 0x00020000
+        WS_MAXIMIZEBOX = 0x00010000
+        WS_SYSMENU = 0x00080000
+        WS_EX_DLGMODALFRAME = 0x00000001
+        WS_EX_WINDOWEDGE = 0x00000100
+        WS_EX_CLIENTEDGE = 0x00000200
+        WS_EX_STATICEDGE = 0x00020000
+        MONITOR_DEFAULTTONEAREST = 2
+        HWND_TOP = 0
+        SWP_NOSIZE = 0x0001
+        SWP_NOMOVE = 0x0002
+        SWP_NOZORDER = 0x0004
+        SWP_FRAMECHANGED = 0x0020
+        SWP_SHOWWINDOW = 0x0040
+        SWP_NOOWNERZORDER = 0x0200
+        SW_RESTORE = 9
+
+        if want_fs:
+            style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+            ex_style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            placement = _WINDOWPLACEMENT()
+            placement.length = ctypes.sizeof(_WINDOWPLACEMENT)
+            user32.GetWindowPlacement(hwnd, ctypes.byref(placement))
+
+            saved_state["style"] = style
+            saved_state["ex_style"] = ex_style
+            saved_state["placement"] = placement
+
+            hmon = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
+            mon_info = _MONITORINFO()
+            mon_info.cbSize = ctypes.sizeof(_MONITORINFO)
+            if not hmon or not user32.GetMonitorInfoW(hmon, ctypes.byref(mon_info)):
+                return False
+
+            r = mon_info.rcMonitor
+            mon_w = int(r.right - r.left)
+            mon_h = int(r.bottom - r.top)
+            if mon_w <= 0 or mon_h <= 0:
+                return False
+
+            # Se estava maximizada, restaura antes de remover a borda para o Windows recalcular
+            if placement.showCmd == 3:  # SW_SHOWMAXIMIZED
+                user32.ShowWindow(hwnd, SW_RESTORE)
+
+            new_style = style & ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
+            new_ex_style = ex_style & ~(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)
+            user32.SetWindowLongW(hwnd, GWL_STYLE, new_style)
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, new_ex_style)
+            user32.SetWindowPos(
+                hwnd,
+                HWND_TOP,
+                int(r.left),
+                int(r.top),
+                mon_w,
+                mon_h,
+                SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+            )
+            return True
+
+        # Restaurar estado anterior
+        if "style" in saved_state:
+            user32.SetWindowLongW(hwnd, GWL_STYLE, saved_state["style"])
+        if "ex_style" in saved_state:
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE, saved_state["ex_style"])
+        if "placement" in saved_state:
+            user32.SetWindowPlacement(hwnd, ctypes.byref(saved_state["placement"]))
+        user32.SetWindowPos(
+            hwnd,
+            0,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+        )
+        return True
+    except Exception:
+        return False
+
+
 def is_server_ready(url: str, timeout: float = 0.8) -> bool:
     try:
         with urllib.request.urlopen(f"{url}/api/status", timeout=timeout) as resp:
@@ -564,6 +727,41 @@ def wait_for_server(url: str, max_wait: float = 10.0) -> bool:
             return True
         time.sleep(0.15)
     return False
+
+
+def build_webview_start_kwargs(
+    webview_module,
+    icon_path: Path | None = None,
+    storage_dir: Path = WEBVIEW_STORAGE_DIR,
+) -> dict:
+    """Monta kwargs seguros para webview.start() sem modo InPrivate/anonimo.
+
+    O pywebview usa private_mode=True por padrao, o que faz o WebView2 ocultar
+    titulo, artista e capa na tela de bloqueio do Windows (SMTC), exibindo o
+    icone anonimo e 'Um site reproduzindo midia'. Desativar private_mode e
+    fixar storage_path libera os metadados completos da Media Session API.
+    """
+    start_kwargs: dict = {}
+    try:
+        sig = inspect.signature(webview_module.start)
+        params = sig.parameters
+    except (ValueError, TypeError, AttributeError):
+        params = {}
+
+    if "private_mode" in params:
+        start_kwargs["private_mode"] = False
+
+    if "storage_path" in params and storage_dir is not None:
+        try:
+            storage_dir.mkdir(parents=True, exist_ok=True)
+            start_kwargs["storage_path"] = str(storage_dir)
+        except OSError:
+            pass
+
+    if icon_path is not None and "icon" in params:
+        start_kwargs["icon"] = str(icon_path)
+
+    return start_kwargs
 
 
 def launch_desktop_or_browser(
@@ -658,12 +856,62 @@ def launch_desktop_or_browser(
                 create_kwargs["y"] = win_state["y"]
                 create_kwargs["maximized"] = False
 
+            fs_lock = threading.Lock()
+            fs_state = {"active": False, "win32": {}, "used_win32": False}
+            window_ref: list = [None]
+
+            def _set_desktop_fullscreen(want_fs: bool) -> bool:
+                win = window_ref[0]
+                if win is None:
+                    return False
+                with fs_lock:
+                    want = bool(want_fs)
+                    if want == fs_state["active"]:
+                        return True
+
+                    if os.name == "nt":
+                        hwnd = _find_window_hwnd(win, WINDOW_TITLE)
+                        if hwnd:
+                            if want:
+                                setattr(win, "_music_fetcher_fullscreen", True)
+                            ok = _apply_windows_borderless_fullscreen(hwnd, want, fs_state["win32"])
+                            if ok:
+                                fs_state["active"] = want
+                                fs_state["used_win32"] = True
+                                if not want:
+                                    setattr(win, "_music_fetcher_fullscreen", False)
+                                return True
+                            if want:
+                                setattr(win, "_music_fetcher_fullscreen", False)
+
+                    toggle_fn = getattr(win, "toggle_fullscreen", None)
+                    if not callable(toggle_fn):
+                        return False
+                    setattr(win, "_music_fetcher_fullscreen", want)
+                    toggle_fn()
+                    fs_state["active"] = want
+                    fs_state["used_win32"] = False
+                    return True
+
+            class _DesktopJsApi:
+                def set_fullscreen(self, want_fs: bool = True) -> bool:
+                    return _set_desktop_fullscreen(bool(want_fs))
+
+            try:
+                cw_sig2 = inspect.signature(webview.create_window)
+                if "js_api" in cw_sig2.parameters:
+                    create_kwargs["js_api"] = _DesktopJsApi()
+            except (ValueError, TypeError):
+                pass
+
             window = webview.create_window(
                 WINDOW_TITLE,
                 local_url,
                 **create_kwargs,
             )
+            window_ref[0] = window
             attach_window_state_persistence(window, win_state, WINDOW_STATE_FILE)
+            set_fullscreen_callback(_set_desktop_fullscreen)
 
             def _on_shown():
                 # Garante posicionamento no monitor exato salvo antes de maximizar
@@ -688,14 +936,11 @@ def launch_desktop_or_browser(
             except Exception:
                 _on_shown()
 
-            start_kwargs: dict = {}
-            if icon_path is not None:
-                try:
-                    sig = inspect.signature(webview.start)
-                    if "icon" in sig.parameters:
-                        start_kwargs["icon"] = str(icon_path)
-                except (ValueError, TypeError):
-                    pass
+            start_kwargs = build_webview_start_kwargs(
+                webview,
+                icon_path=icon_path,
+                storage_dir=WEBVIEW_STORAGE_DIR,
+            )
 
             opened_webview = True
             webview.start(**start_kwargs)
