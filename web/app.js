@@ -4626,9 +4626,6 @@ function toggleFullscreenPlayer(forceState = null, { skipOsSync = false } = {}) 
     mpFullscreenBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
     mpFullscreenBtn.title = nextOpen ? "Recolher tela cheia (Esc)" : "Modo tela cheia (Now Playing)";
   }
-  if (syncWindow) {
-    syncNativeWindowFullscreen(nextOpen);
-  }
   syncFullscreenMetadata();
   updateSeekUi();
   syncTrackPlayButtons();
@@ -4636,12 +4633,6 @@ function toggleFullscreenPlayer(forceState = null, { skipOsSync = false } = {}) 
     syncNativeOrBrowserFullscreen(nextOpen);
   }
 }
-
-document.addEventListener("fullscreenchange", () => {
-  if (!document.fullscreenElement && state.player.fullscreenOpen) {
-    toggleFullscreenPlayer(false, { syncWindow: false });
-  }
-});
 
 function updateQueueBadge() {
   const upcomingCount =

@@ -915,14 +915,12 @@ def launch_desktop_or_browser(
             win_state = load_window_state(WINDOW_STATE_FILE, screens=screens)
             want_maximized = bool(win_state["maximized"])
 
-            window_api = DesktopWindowApi()
             window_flags = {"minimized": False, "fullscreen": False}
             create_kwargs: dict = {
                 "width": win_state["width"],
                 "height": win_state["height"],
                 "min_size": (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 "background_color": "#0b0e14",
-                "js_api": window_api,
             }
             try:
                 cw_sig = inspect.signature(webview.create_window)
@@ -938,8 +936,9 @@ def launch_desktop_or_browser(
                 create_kwargs["maximized"] = False
 
             fs_lock = threading.Lock()
-            fs_state = {"active": False, "win32": {}, "used_win32": False}
+            fs_state = {"active": False, "win32": {}, "used_win32": False, "was_maximized": False}
             window_ref: list = [None]
+            tracked_ref: list[dict | None] = [None]
 
             def _set_desktop_fullscreen(want_fs: bool) -> bool:
                 win = window_ref[0]
@@ -955,23 +954,51 @@ def launch_desktop_or_browser(
                         if hwnd:
                             if want:
                                 setattr(win, "_music_fetcher_fullscreen", True)
+                                window_flags["fullscreen"] = True
                             ok = _apply_windows_borderless_fullscreen(hwnd, want, fs_state["win32"])
                             if ok:
                                 fs_state["active"] = want
                                 fs_state["used_win32"] = True
                                 if not want:
                                     setattr(win, "_music_fetcher_fullscreen", False)
+                                    window_flags["fullscreen"] = False
                                 return True
                             if want:
                                 setattr(win, "_music_fetcher_fullscreen", False)
+                                window_flags["fullscreen"] = False
 
                     toggle_fn = getattr(win, "toggle_fullscreen", None)
                     if not callable(toggle_fn):
                         return False
-                    setattr(win, "_music_fetcher_fullscreen", want)
+                    if want:
+                        fs_state["was_maximized"] = bool((tracked_ref[0] or {}).get("maximized", False))
+                        setattr(win, "_music_fetcher_fullscreen", True)
+                        window_flags["fullscreen"] = True
+                        toggle_fn()
+                        fs_state["active"] = True
+                        fs_state["used_win32"] = False
+                        return True
+
+                    restore_max = bool(fs_state.get("was_maximized", False))
                     toggle_fn()
-                    fs_state["active"] = want
+                    fs_state["active"] = False
                     fs_state["used_win32"] = False
+                    if restore_max:
+                        def _re_maximize():
+                            try:
+                                win.maximize()
+                            except Exception:
+                                pass
+                            finally:
+                                setattr(win, "_music_fetcher_fullscreen", False)
+                                window_flags["fullscreen"] = False
+
+                        t = threading.Timer(0.08, _re_maximize)
+                        t.daemon = True
+                        t.start()
+                    else:
+                        setattr(win, "_music_fetcher_fullscreen", False)
+                        window_flags["fullscreen"] = False
                     return True
 
             class _DesktopJsApi:
@@ -991,7 +1018,12 @@ def launch_desktop_or_browser(
                 **create_kwargs,
             )
             window_ref[0] = window
-            attach_window_state_persistence(window, win_state, WINDOW_STATE_FILE)
+            tracked_ref[0] = attach_window_state_persistence(
+                window,
+                win_state,
+                WINDOW_STATE_FILE,
+                state_flags=window_flags,
+            )
             set_fullscreen_callback(_set_desktop_fullscreen)
 
             def _on_shown():
