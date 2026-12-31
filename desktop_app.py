@@ -379,6 +379,7 @@ def attach_window_state_persistence(
     initial_state: dict,
     state_path: Path = WINDOW_STATE_FILE,
     debounce_seconds: float = 0.3,
+    state_flags: dict | None = None,
 ) -> dict:
     """Conecta eventos de mover, redimensionar, maximizar e fechar para salvar window_state.json."""
     lock = threading.Lock()
@@ -389,7 +390,9 @@ def attach_window_state_persistence(
         "height": max(MIN_WINDOW_HEIGHT, int(initial_state["height"])),
         "maximized": bool(initial_state.get("maximized", False)),
     }
-    flags = {"minimized": False}
+    flags = state_flags if state_flags is not None else {"minimized": False, "fullscreen": False}
+    flags.setdefault("minimized", False)
+    flags.setdefault("fullscreen", False)
     timer_ref: list[threading.Timer | None] = [None]
 
     def _flush_now() -> None:
@@ -427,7 +430,13 @@ def attach_window_state_persistence(
         native_max = _is_native_window_state(window, "Maximized")
         native_min = _is_native_window_state(window, "Minimized")
         with lock:
-            if native_max is True or native_min is True or tracked["maximized"] or flags["minimized"]:
+            if (
+                native_max is True
+                or native_min is True
+                or tracked["maximized"]
+                or flags["minimized"]
+                or flags["fullscreen"]
+            ):
                 return
             tracked["x"] = ix
             tracked["y"] = iy
@@ -443,7 +452,13 @@ def attach_window_state_persistence(
         native_max = _is_native_window_state(window, "Maximized")
         native_min = _is_native_window_state(window, "Minimized")
         with lock:
-            if native_max is True or native_min is True or tracked["maximized"] or flags["minimized"]:
+            if (
+                native_max is True
+                or native_min is True
+                or tracked["maximized"]
+                or flags["minimized"]
+                or flags["fullscreen"]
+            ):
                 return
             tracked["width"] = iw
             tracked["height"] = ih
@@ -462,6 +477,8 @@ def attach_window_state_persistence(
 
     def _on_restored():
         with lock:
+            if flags["fullscreen"]:
+                return
             tracked["maximized"] = False
             flags["minimized"] = False
             _sync_tracked_from_window_before_save(window, tracked, flags)
@@ -469,7 +486,8 @@ def attach_window_state_persistence(
 
     def _on_closing():
         with lock:
-            _sync_tracked_from_window_before_save(window, tracked, flags)
+            if not flags["fullscreen"]:
+                _sync_tracked_from_window_before_save(window, tracked, flags)
         _flush_now()
 
     events = getattr(window, "events", None)
@@ -491,6 +509,67 @@ def attach_window_state_persistence(
                 pass
 
     return tracked
+
+
+class DesktopWindowApi:
+    """Ponte JS <-> Python (pywebview js_api) para controlar tela cheia nativa da janela."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._window = None
+        self._tracked: dict | None = None
+        self._flags: dict = {"minimized": False, "fullscreen": False}
+        self._was_maximized = False
+
+    def bind(self, window, tracked: dict, flags: dict) -> None:
+        with self._lock:
+            self._window = window
+            self._tracked = tracked
+            self._flags = flags
+
+    def set_fullscreen(self, enabled: bool) -> bool:
+        want = bool(enabled)
+        with self._lock:
+            win = self._window
+            if win is None:
+                return False
+            currently_fs = bool(self._flags.get("fullscreen", False))
+            if want == currently_fs:
+                return currently_fs
+
+            if want:
+                self._was_maximized = bool((self._tracked or {}).get("maximized", False))
+                self._flags["fullscreen"] = True
+                try:
+                    win.toggle_fullscreen()
+                except Exception:
+                    self._flags["fullscreen"] = False
+                    return False
+                return True
+
+            restore_max = self._was_maximized
+            try:
+                win.toggle_fullscreen()
+            except Exception:
+                self._flags["fullscreen"] = False
+                return False
+
+            if restore_max:
+                def _re_maximize():
+                    try:
+                        win.maximize()
+                    except Exception:
+                        pass
+                    finally:
+                        with self._lock:
+                            self._flags["fullscreen"] = False
+
+                t = threading.Timer(0.08, _re_maximize)
+                t.daemon = True
+                t.start()
+            else:
+                self._flags["fullscreen"] = False
+            return False
 
 
 def resolve_icon_path() -> Path | None:
@@ -639,11 +718,14 @@ def launch_desktop_or_browser(
             win_state = load_window_state(WINDOW_STATE_FILE, screens=screens)
             want_maximized = bool(win_state["maximized"])
 
+            window_api = DesktopWindowApi()
+            window_flags = {"minimized": False, "fullscreen": False}
             create_kwargs: dict = {
                 "width": win_state["width"],
                 "height": win_state["height"],
                 "min_size": (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
                 "background_color": "#0b0e14",
+                "js_api": window_api,
             }
             try:
                 cw_sig = inspect.signature(webview.create_window)
@@ -663,7 +745,13 @@ def launch_desktop_or_browser(
                 local_url,
                 **create_kwargs,
             )
-            attach_window_state_persistence(window, win_state, WINDOW_STATE_FILE)
+            tracked_state = attach_window_state_persistence(
+                window,
+                win_state,
+                WINDOW_STATE_FILE,
+                state_flags=window_flags,
+            )
+            window_api.bind(window, tracked_state, window_flags)
 
             def _on_shown():
                 # Garante posicionamento no monitor exato salvo antes de maximizar

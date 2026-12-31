@@ -3834,22 +3834,57 @@ function syncFullscreenMetadata() {
   }
 }
 
-function toggleFullscreenPlayer(forceState = null) {
+function syncNativeWindowFullscreen(enabled) {
+  const api = window.pywebview && window.pywebview.api;
+  if (api && typeof api.set_fullscreen === "function") {
+    try {
+      Promise.resolve(api.set_fullscreen(Boolean(enabled))).catch(() => {});
+    } catch {
+      // ignore
+    }
+    return;
+  }
+
+  // Fallback para navegador comum
+  try {
+    if (enabled) {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } else if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function toggleFullscreenPlayer(forceState = null, { syncWindow = true } = {}) {
   if (!fsPlayerEl) return;
   const nextOpen = typeof forceState === "boolean" ? forceState : !state.player.fullscreenOpen;
   state.player.fullscreenOpen = nextOpen;
   fsPlayerEl.classList.toggle("open", nextOpen);
   fsPlayerEl.setAttribute("aria-hidden", nextOpen ? "false" : "true");
+  document.documentElement.classList.toggle("fs-open", nextOpen);
   document.body.classList.toggle("fs-open", nextOpen);
   if (mpFullscreenBtn) {
     mpFullscreenBtn.classList.toggle("active", nextOpen);
     mpFullscreenBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
     mpFullscreenBtn.title = nextOpen ? "Recolher tela cheia (Esc)" : "Modo tela cheia (Now Playing)";
   }
+  if (syncWindow) {
+    syncNativeWindowFullscreen(nextOpen);
+  }
   syncFullscreenMetadata();
   updateSeekUi();
   syncTrackPlayButtons();
 }
+
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && state.player.fullscreenOpen) {
+    toggleFullscreenPlayer(false, { syncWindow: false });
+  }
+});
 
 function updateQueueBadge() {
   const upcomingCount =
@@ -5271,6 +5306,11 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "F11" && state.player.path) {
+    e.preventDefault();
+    toggleFullscreenPlayer();
+    return;
+  }
   if (e.key === "Escape") {
     if (ctxMenuEl && !ctxMenuEl.classList.contains("hidden")) {
       closeTrackContextMenu();

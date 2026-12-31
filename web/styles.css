@@ -3274,6 +3274,11 @@ textarea {
 }
 
 /* Fullscreen "Now Playing" Mode (Spotify Style) */
+html.fs-open,
+body.fs-open {
+  overflow: hidden !important;
+}
+
 body.fs-open .queue-drawer {
   z-index: 940;
   bottom: 0;

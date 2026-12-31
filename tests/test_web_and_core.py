@@ -1646,6 +1646,47 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertIn("const PREFETCH_LOOKAHEAD = 3;", app_js)
         self.assertIn("requestTrackPrefetch(state.player.path);", app_js)
 
+    def test_desktop_fullscreen_bridge_and_overflow_lock(self):
+        import desktop_app
+
+        class _FakeWindow:
+            def __init__(self):
+                self.fs_calls = 0
+                self.max_calls = 0
+
+            def toggle_fullscreen(self):
+                self.fs_calls += 1
+
+            def maximize(self):
+                self.max_calls += 1
+
+        win = _FakeWindow()
+        tracked = {"x": 0, "y": 0, "width": 1320, "height": 860, "maximized": True}
+        flags = {"minimized": False, "fullscreen": False}
+        api = desktop_app.DesktopWindowApi()
+        api.bind(win, tracked, flags)
+
+        self.assertTrue(api.set_fullscreen(True))
+        self.assertTrue(flags["fullscreen"])
+        self.assertEqual(win.fs_calls, 1)
+        # Chamada idempotente nao alterna novamente
+        self.assertTrue(api.set_fullscreen(True))
+        self.assertEqual(win.fs_calls, 1)
+
+        self.assertFalse(api.set_fullscreen(False))
+        self.assertEqual(win.fs_calls, 2)
+        for _ in range(30):
+            if not flags["fullscreen"] and win.max_calls >= 1:
+                break
+            time.sleep(0.02)
+        self.assertFalse(flags["fullscreen"])
+        self.assertEqual(win.max_calls, 1)
+
+        app_js = (ws.WEB_DIR / "app.js").read_text(encoding="utf-8")
+        styles_css = (ws.WEB_DIR / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("api.set_fullscreen", app_js)
+        self.assertIn("html.fs-open", styles_css)
+
 
 if __name__ == "__main__":
     unittest.main()
