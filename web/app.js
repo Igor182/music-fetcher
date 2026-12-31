@@ -4619,11 +4619,15 @@ function toggleFullscreenPlayer(forceState = null, { skipOsSync = false } = {}) 
   state.player.fullscreenOpen = nextOpen;
   fsPlayerEl.classList.toggle("open", nextOpen);
   fsPlayerEl.setAttribute("aria-hidden", nextOpen ? "false" : "true");
+  document.documentElement.classList.toggle("fs-open", nextOpen);
   document.body.classList.toggle("fs-open", nextOpen);
   if (mpFullscreenBtn) {
     mpFullscreenBtn.classList.toggle("active", nextOpen);
     mpFullscreenBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
     mpFullscreenBtn.title = nextOpen ? "Recolher tela cheia (Esc)" : "Modo tela cheia (Now Playing)";
+  }
+  if (syncWindow) {
+    syncNativeWindowFullscreen(nextOpen);
   }
   syncFullscreenMetadata();
   updateSeekUi();
@@ -4632,6 +4636,12 @@ function toggleFullscreenPlayer(forceState = null, { skipOsSync = false } = {}) 
     syncNativeOrBrowserFullscreen(nextOpen);
   }
 }
+
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && state.player.fullscreenOpen) {
+    toggleFullscreenPlayer(false, { syncWindow: false });
+  }
+});
 
 function updateQueueBadge() {
   const upcomingCount =
@@ -6299,6 +6309,11 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "F11" && state.player.path) {
+    e.preventDefault();
+    toggleFullscreenPlayer();
+    return;
+  }
   if (e.key === "Escape") {
     if (ctxMenuEl && !ctxMenuEl.classList.contains("hidden")) {
       closeTrackContextMenu();
