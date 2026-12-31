@@ -46,6 +46,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
           <span>Manutenção &amp; Auditoria</span>
         </button>
+        <button class="nav-item" data-tab="storage">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>Armazenamento</span>
+        </button>
       </nav>
 
       <div class="sidebar-appearance">
@@ -925,6 +929,210 @@
                   <tbody id="audit-table-body"></tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: ARMAZENAMENTO & CACHE LOCAL -->
+        <section class="tab-panel" id="tab-storage">
+          <header class="page-header">
+            <div>
+              <h1>Armazenamento &amp; Cache no PC</h1>
+              <p class="subtitle">Controle em tempo real o espaço ocupado pelos áudios, capas, letras e perfil desktop — ajuste o limite LRU ou libere espaço com 1 clique.</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" class="btn btn-secondary" id="btn-storage-refresh">↻ Atualizar leitura</button>
+              <button type="button" class="btn btn-danger" id="btn-storage-clear-all" title="Limpa áudio, capas, letras e cache do Drive mantendo Favoritas e Preferências">Limpeza Geral de Caches</button>
+            </div>
+          </header>
+
+          <!-- Card 1: Barra segmentada estilo macOS Storage + Saúde do SSD -->
+          <div class="card storage-hero-card">
+            <div class="storage-hero-top">
+              <div>
+                <span class="home-section-eyebrow">ESPAÇO TOTAL DO APP NO PC</span>
+                <div class="storage-big-total" id="storage-total-used">-- MB</div>
+                <div class="muted mono-small" id="storage-base-dir" style="margin-top: 2px;"></div>
+              </div>
+              <div class="storage-disk-pill" id="storage-disk-pill">
+                <div class="storage-disk-title" id="storage-disk-label">Disco local</div>
+                <div class="storage-disk-free" id="storage-disk-free">-- livres</div>
+                <div class="storage-disk-mini-bar">
+                  <div class="storage-disk-mini-fill" id="storage-disk-bar-fill" style="width: 0%;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="storage-segmented-bar" id="storage-segmented-bar" role="img" aria-label="Distribuição do armazenamento por categoria">
+              <div class="storage-seg seg-audio" id="seg-bar-audio" style="width: 0%;"></div>
+              <div class="storage-seg seg-covers" id="seg-bar-covers" style="width: 0%;"></div>
+              <div class="storage-seg seg-webview" id="seg-bar-webview" style="width: 0%;"></div>
+              <div class="storage-seg seg-meta" id="seg-bar-meta" style="width: 0%;"></div>
+            </div>
+
+            <div class="storage-legend" id="storage-legend">
+              <div class="storage-legend-item">
+                <span class="storage-dot seg-audio"></span>
+                <span class="storage-legend-label">Áudio</span>
+                <strong id="leg-audio">--</strong>
+              </div>
+              <div class="storage-legend-item">
+                <span class="storage-dot seg-covers"></span>
+                <span class="storage-legend-label">Capas</span>
+                <strong id="leg-covers">--</strong>
+              </div>
+              <div class="storage-legend-item">
+                <span class="storage-dot seg-webview"></span>
+                <span class="storage-legend-label">Perfil Desktop</span>
+                <strong id="leg-webview">--</strong>
+              </div>
+              <div class="storage-legend-item">
+                <span class="storage-dot seg-meta"></span>
+                <span class="storage-legend-label">Letras &amp; Metadados</span>
+                <strong id="leg-meta">--</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Controle Interativo do Limite LRU do Cache de Áudio -->
+          <div class="card storage-limit-card" style="margin-top: 16px;">
+            <div class="row-between wrap-gap">
+              <div>
+                <h3>Limite do Cache de Áudio (LRU Automático)</h3>
+                <p class="muted">Quando o cache de músicas atingir este limite, as faixas menos tocadas saem automaticamente para dar lugar às novas.</p>
+              </div>
+              <div class="storage-usage-badge" id="storage-audio-usage-badge">-- / --</div>
+            </div>
+
+            <div class="storage-quota-bar-wrap">
+              <div class="storage-quota-bar">
+                <div class="storage-quota-fill" id="storage-quota-fill" style="width: 0%;"></div>
+              </div>
+              <span class="storage-quota-pct" id="storage-quota-pct">0%</span>
+            </div>
+
+            <div class="storage-slider-panel">
+              <div class="row-between wrap-gap" style="margin-bottom: 8px;">
+                <label class="field-label" for="storage-limit-slider" style="margin: 0;">Novo limite selecionado</label>
+                <strong class="storage-limit-readout" id="storage-limit-readout">4,0 GB</strong>
+              </div>
+              <input
+                type="range"
+                id="storage-limit-slider"
+                class="storage-limit-slider"
+                min="512"
+                max="32768"
+                step="512"
+                value="4096"
+              />
+              <div class="storage-preset-row" id="storage-preset-row">
+                <button type="button" class="chip storage-preset-btn" data-storage-mb="1024">1 GB</button>
+                <button type="button" class="chip storage-preset-btn" data-storage-mb="2048">2 GB</button>
+                <button type="button" class="chip storage-preset-btn" data-storage-mb="4096">4 GB</button>
+                <button type="button" class="chip storage-preset-btn" data-storage-mb="8192">8 GB</button>
+                <button type="button" class="chip storage-preset-btn" data-storage-mb="16384">16 GB</button>
+                <button type="button" class="chip storage-preset-btn" data-storage-mb="32768">32 GB</button>
+                <button type="button" class="chip storage-preset-btn" data-storage-mb="65536">64 GB</button>
+              </div>
+              <div class="storage-limit-footer">
+                <div class="storage-estimate-note" id="storage-capacity-estimate">≈ 570 músicas M4A ou ≈ 145 faixas FLAC</div>
+                <button type="button" class="btn btn-primary" id="btn-storage-save-limit">Salvar Limite</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Grid de Cards de Limpeza por Categoria -->
+          <div class="storage-cat-grid" style="margin-top: 16px;">
+            <div class="card storage-cat-card">
+              <div class="storage-cat-head">
+                <span class="storage-cat-icon seg-audio">♪</span>
+                <div>
+                  <h4>Cache de Áudio</h4>
+                  <span class="muted" id="cat-audio-meta">--</span>
+                </div>
+              </div>
+              <p class="muted storage-cat-desc">Faixas baixadas para play e seek instantâneos sem esperar o Google Drive.</p>
+              <div class="storage-cat-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-storage-clear="audio_old">Limpar 50% mais antigas</button>
+                <button type="button" class="btn btn-ghost btn-sm danger-text" data-storage-clear="audio">Esvaziar áudios</button>
+              </div>
+            </div>
+
+            <div class="card storage-cat-card">
+              <div class="storage-cat-head">
+                <span class="storage-cat-icon seg-covers">🖼</span>
+                <div>
+                  <h4>Capas em Cache</h4>
+                  <span class="muted" id="cat-covers-meta">--</span>
+                </div>
+              </div>
+              <p class="muted storage-cat-desc">Capas extraídas dos arquivos do Drive e da API para abrir álbuns e artistas instantaneamente.</p>
+              <div class="storage-cat-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-storage-clear="covers">Limpar capas</button>
+              </div>
+            </div>
+
+            <div class="card storage-cat-card">
+              <div class="storage-cat-head">
+                <span class="storage-cat-icon seg-meta">🎤</span>
+                <div>
+                  <h4>Letras Sincronizadas</h4>
+                  <span class="muted" id="cat-lyrics-meta">--</span>
+                </div>
+              </div>
+              <p class="muted storage-cat-desc">Letras LRC e simples salvas localmente para carregamento imediato.</p>
+              <div class="storage-cat-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-storage-clear="lyrics">Limpar letras</button>
+              </div>
+            </div>
+
+            <div class="card storage-cat-card">
+              <div class="storage-cat-head">
+                <span class="storage-cat-icon seg-webview">☁</span>
+                <div>
+                  <h4>Metadados &amp; Drive</h4>
+                  <span class="muted" id="cat-meta-meta">--</span>
+                </div>
+              </div>
+              <p class="muted storage-cat-desc">Cache de playlists lidas, tamanhos e anos de álbuns. <em>Favoritas e preferências nunca são apagadas.</em></p>
+              <div class="storage-cat-actions">
+                <button type="button" class="btn btn-secondary btn-sm" data-storage-clear="drive_cache">Limpar cache do Drive</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Explorador de Faixas em Cache (cache_audio/) -->
+          <div class="card" style="margin-top: 16px;">
+            <div class="row-between wrap-gap" style="margin-bottom: 12px;">
+              <div>
+                <h3>Faixas Guardadas no Cache Local</h3>
+                <p class="muted" id="storage-explorer-sub">Veja quais músicas estão ocupando espaço no PC e remova individualmente se quiser.</p>
+              </div>
+              <div class="inline-form">
+                <input type="search" id="storage-audio-filter" placeholder="Filtrar faixa ou artista..." style="width: 220px;" />
+                <select id="storage-audio-sort" class="select-input">
+                  <option value="size_desc">Mais pesadas primeiro</option>
+                  <option value="recent_desc">Tocados mais recentemente</option>
+                  <option value="oldest_asc">Mais antigos (próximos do LRU)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="table-responsive">
+              <table class="data-table storage-audio-table">
+                <thead>
+                  <tr>
+                    <th>Faixa / Artista</th>
+                    <th style="width: 78px;">Formato</th>
+                    <th style="width: 104px;">Tamanho</th>
+                    <th style="width: 140px;">Último acesso</th>
+                    <th style="width: 56px; text-align:right;">Ação</th>
+                  </tr>
+                </thead>
+                <tbody id="storage-audio-tbody">
+                  <tr><td colspan="5" class="muted" style="text-align:center; padding: 18px;">Carregando armazenamento...</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </section>

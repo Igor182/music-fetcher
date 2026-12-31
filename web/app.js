@@ -539,6 +539,8 @@ function switchTab(tabName) {
     renderHomeRecentTracks();
   } else if (tabName === "maintenance") {
     loadLooseTracksArtistsInfo();
+  } else if (tabName === "storage") {
+    if (typeof loadStorageSummary === "function") loadStorageSummary();
   }
 }
 
@@ -7840,6 +7842,337 @@ if (fsLyricsBtn) {
     }
   });
 });
+
+// --- Tab 5: Armazenamento & Cache Local no PC ---
+
+let _storageSummaryData = null;
+let _storageSelectedLimitMb = 4096;
+let _storageFilterTimer = null;
+
+function formatBytesBr(bytes) {
+  const num = Number(bytes) || 0;
+  if (num < 1024) return `${Math.round(num)} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1).replace(".", ",")} KB`;
+  if (num < 1024 * 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+  return `${(num / (1024 * 1024 * 1024)).toFixed(2).replace(".", ",")} GB`;
+}
+
+function formatMbLimitBr(mb) {
+  const n = Number(mb) || 0;
+  if (n >= 1024) {
+    const gb = n / 1024;
+    return `${Number.isInteger(gb) ? gb : gb.toFixed(1).replace(".", ",")} GB`;
+  }
+  return `${n} MB`;
+}
+
+function formatRelativeTimeBr(epochSeconds) {
+  const ts = Number(epochSeconds) || 0;
+  if (!ts) return "—";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (diff < 60) return "agora há pouco";
+  if (diff < 3600) return `há ${Math.floor(diff / 60)} min`;
+  if (diff < 86400) return `há ${Math.floor(diff / 3600)} h`;
+  const days = Math.floor(diff / 86400);
+  return days === 1 ? "há 1 dia" : `há ${days} dias`;
+}
+
+function updateStorageLimitPreview(mbVal) {
+  const cleanMb = Math.max(256, Math.min(65536, parseInt(mbVal, 10) || 4096));
+  _storageSelectedLimitMb = cleanMb;
+
+  const slider = document.getElementById("storage-limit-slider");
+  const readout = document.getElementById("storage-limit-readout");
+  const estEl = document.getElementById("storage-capacity-estimate");
+
+  if (slider) {
+    slider.value = String(Math.min(parseInt(slider.max, 10) || 32768, cleanMb));
+  }
+  if (readout) {
+    readout.textContent = formatMbLimitBr(cleanMb);
+  }
+  document.querySelectorAll(".storage-preset-btn[data-storage-mb]").forEach((btn) => {
+    btn.classList.toggle("active", parseInt(btn.dataset.storageMb, 10) === cleanMb);
+  });
+
+  if (estEl) {
+    const estM4a = Math.max(1, Math.round(cleanMb / 7.2));
+    const estFlac = Math.max(1, Math.round(cleanMb / 28));
+    let note = `Cabem aprox. <strong>${estM4a.toLocaleString("pt-BR")} músicas M4A</strong> ou <strong>${estFlac.toLocaleString("pt-BR")} faixas FLAC</strong>.`;
+    const curAudioBytes = _storageSummaryData?.categories?.audio?.bytes || 0;
+    const newBytes = cleanMb * 1024 * 1024;
+    if (curAudioBytes > newBytes) {
+      const toFree = formatBytesBr(curAudioBytes - newBytes);
+      note += ` <span style="color:var(--warn);">Ao salvar, ~${toFree} das faixas mais antigas serão liberadas automaticamente.</span>`;
+    }
+    estEl.innerHTML = note;
+  }
+}
+
+function renderStorageAudioTable() {
+  const tbody = document.getElementById("storage-audio-tbody");
+  const subEl = document.getElementById("storage-explorer-sub");
+  if (!tbody) return;
+
+  const allItems = (_storageSummaryData && _storageSummaryData.audio_items) || [];
+  if (!allItems.length) {
+    if (subEl) subEl.textContent = "Nenhuma faixa guardada no cache de áudio no momento.";
+    tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center; padding: 20px;">O cache de áudio está vazio. Assim que você ouvir músicas, elas aparecerão aqui.</td></tr>`;
+    return;
+  }
+
+  const qNorm = normalizeSearchText(document.getElementById("storage-audio-filter")?.value || "");
+  const sortMode = document.getElementById("storage-audio-sort")?.value || "size_desc";
+
+  let list = allItems.filter((it) => {
+    if (!qNorm) return true;
+    const blob = normalizeSearchText(`${it.title} ${it.artist} ${it.album} ${it.ext}`);
+    return blob.includes(qNorm);
+  });
+
+  list = [...list];
+  if (sortMode === "recent_desc") {
+    list.sort((a, b) => b.mtime - a.mtime);
+  } else if (sortMode === "oldest_asc") {
+    list.sort((a, b) => a.mtime - b.mtime);
+  } else {
+    list.sort((a, b) => b.size_bytes - a.size_bytes);
+  }
+
+  const visible = list.slice(0, 80);
+  if (subEl) {
+    subEl.textContent =
+      list.length > visible.length
+        ? `Exibindo ${visible.length} de ${list.length} faixas em cache.`
+        : `${list.length} faixa(s) em cache local.`;
+  }
+
+  if (!visible.length) {
+    tbody.innerHTML = `<tr><td colspan="5" class="muted" style="text-align:center; padding: 18px;">Nenhuma faixa em cache corresponde ao filtro.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = visible
+    .map((it) => {
+      const subParts = [it.artist, it.album].filter(Boolean).join(" · ");
+      const extUpper = String(it.ext || "audio").toUpperCase();
+      const badgeCls = extUpper === "FLAC" ? "badge-accent" : "badge";
+      return `
+        <tr>
+          <td>
+            <div class="storage-track-cell">
+              <span class="storage-track-title" title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</span>
+              <span class="storage-track-sub" title="${escapeHtml(subParts)}">${escapeHtml(subParts)}</span>
+            </div>
+          </td>
+          <td><span class="badge ${badgeCls}">${escapeHtml(extUpper)}</span></td>
+          <td style="font-variant-numeric: tabular-nums; font-weight: 600;">${escapeHtml(formatBytesBr(it.size_bytes))}</td>
+          <td class="muted" style="font-size: 12.5px;">${escapeHtml(formatRelativeTimeBr(it.mtime))}</td>
+          <td style="text-align:right;">
+            <button
+              type="button"
+              class="btn-icon danger-text"
+              data-storage-del-audio="${escapeHtml(it.filename)}"
+              title="Remover esta faixa do cache local (não apaga do Google Drive)"
+              aria-label="Remover do cache"
+              style="font-size:18px;"
+            >&times;</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+}
+
+function renderStorageSummary(data) {
+  _storageSummaryData = data;
+  if (!data) return;
+
+  const totalBytes = data.total_bytes || 0;
+  const cats = data.categories || {};
+  const audioB = cats.audio?.bytes || 0;
+  const coversB = cats.covers?.bytes || 0;
+  const lyricsB = cats.lyrics?.bytes || 0;
+  const webviewB = cats.webview?.bytes || 0;
+  const metaB = cats.metadata?.bytes || 0;
+  const lyricsMetaB = lyricsB + metaB;
+
+  const setText = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+
+  setText("storage-total-used", formatBytesBr(totalBytes));
+  setText("storage-base-dir", data.base_dir || "");
+
+  // Saude do disco (SSD/HD)
+  const disk = data.disk || {};
+  const driveLabel = disk.drive_label ? `Disco ${disk.drive_label}` : "Disco local";
+  setText("storage-disk-label", driveLabel);
+  if (disk.total_bytes > 0) {
+    const usedPct = Math.min(100, Math.round((disk.used_bytes / disk.total_bytes) * 100));
+    setText("storage-disk-free", `${formatBytesBr(disk.free_bytes)} livres de ${formatBytesBr(disk.total_bytes)}`);
+    const barFill = document.getElementById("storage-disk-bar-fill");
+    if (barFill) barFill.style.width = `${usedPct}%`;
+  } else {
+    setText("storage-disk-free", "Indisponível");
+  }
+
+  // Barra segmentada proporcional
+  const denom = Math.max(1, totalBytes);
+  const segPct = (val) => (val <= 0 ? 0 : Math.max(1.5, (val / denom) * 100));
+  const setSeg = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.style.width = `${segPct(val).toFixed(2)}%`;
+  };
+  setSeg("seg-bar-audio", audioB);
+  setSeg("seg-bar-covers", coversB);
+  setSeg("seg-bar-webview", webviewB);
+  setSeg("seg-bar-meta", lyricsMetaB);
+
+  setText("leg-audio", `${formatBytesBr(audioB)} (${cats.audio?.count || 0})`);
+  setText("leg-covers", `${formatBytesBr(coversB)} (${cats.covers?.count || 0})`);
+  setText("leg-webview", formatBytesBr(webviewB));
+  setText("leg-meta", formatBytesBr(lyricsMetaB));
+
+  // Barra de limite LRU de audio
+  const maxBytes = data.audio_cache_max_bytes || 4 * 1024 * 1024 * 1024;
+  const maxMb = data.audio_cache_max_mb || 4096;
+  const quotaPct = Math.min(100, Math.round((audioB / Math.max(1, maxBytes)) * 100));
+  setText("storage-audio-usage-badge", `${formatBytesBr(audioB)} / ${formatMbLimitBr(maxMb)}`);
+  setText("storage-quota-pct", `${quotaPct}%`);
+  const quotaFill = document.getElementById("storage-quota-fill");
+  if (quotaFill) {
+    quotaFill.style.width = `${quotaPct}%`;
+    quotaFill.classList.toggle("is-high", quotaPct >= 80 && quotaPct < 95);
+    quotaFill.classList.toggle("is-full", quotaPct >= 95);
+  }
+
+  updateStorageLimitPreview(maxMb);
+
+  // Cards de categoria
+  setText("cat-audio-meta", `${formatBytesBr(audioB)} · ${cats.audio?.count || 0} faixa(s)`);
+  setText("cat-covers-meta", `${formatBytesBr(coversB)} · ${cats.covers?.count || 0} imagem(ns)`);
+  setText("cat-lyrics-meta", `${formatBytesBr(lyricsB)} · ${cats.lyrics?.count || 0} letra(s)`);
+  setText("cat-meta-meta", `${formatBytesBr(metaB)} · ${cats.metadata?.count || 0} arquivo(s)`);
+
+  renderStorageAudioTable();
+}
+
+async function loadStorageSummary() {
+  try {
+    const data = await apiFetch("/api/storage/summary");
+    renderStorageSummary(data);
+  } catch (err) {
+    showToast(`Erro ao ler armazenamento: ${err.message}`, "error");
+  }
+}
+
+const storageSliderEl = document.getElementById("storage-limit-slider");
+if (storageSliderEl) {
+  storageSliderEl.addEventListener("input", (e) => {
+    updateStorageLimitPreview(e.target.value);
+  });
+}
+
+const storagePresetRow = document.getElementById("storage-preset-row");
+if (storagePresetRow) {
+  storagePresetRow.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-storage-mb]");
+    if (!btn) return;
+    updateStorageLimitPreview(btn.dataset.storageMb);
+  });
+}
+
+const btnSaveStorageLimit = document.getElementById("btn-storage-save-limit");
+if (btnSaveStorageLimit) {
+  btnSaveStorageLimit.addEventListener("click", async () => {
+    btnSaveStorageLimit.disabled = true;
+    try {
+      const res = await apiFetch("/api/storage/settings", {
+        method: "POST",
+        body: JSON.stringify({ audio_cache_max_mb: _storageSelectedLimitMb }),
+      });
+      renderStorageSummary(res.summary);
+      const extra =
+        res.evicted_count > 0
+          ? ` (${res.evicted_count} faixa(s) antiga(s) removida(s), ${formatBytesBr(res.evicted_bytes)} liberados)`
+          : "";
+      showToast(`Limite do cache atualizado para ${formatMbLimitBr(res.audio_cache_max_mb)}!${extra}`);
+    } catch (err) {
+      showToast(`Erro ao salvar limite: ${err.message}`, "error");
+    } finally {
+      btnSaveStorageLimit.disabled = false;
+    }
+  });
+}
+
+const btnStorageRefresh = document.getElementById("btn-storage-refresh");
+if (btnStorageRefresh) {
+  btnStorageRefresh.addEventListener("click", () => {
+    loadStorageSummary();
+    showToast("Leitura de armazenamento atualizada.");
+  });
+}
+
+const STORAGE_CLEAR_CONFIRM = {
+  audio: "Limpar todas as faixas do cache local de áudio? (Suas músicas continuam intactas no Google Drive.)",
+  audio_old: "Remover os 50% de faixas em cache tocadas há mais tempo?",
+  covers: "Limpar o cache de capas? Elas serão recarregadas automaticamente conforme você navegar.",
+  lyrics: "Limpar o cache de letras sincronizadas?",
+  drive_cache: "Limpar o cache de leituras do Drive e anos de álbuns?",
+  all_caches: "Executar limpeza geral de caches (áudio, capas, letras e Drive)? Suas Favoritas, Tema e Sessão serão mantidos.",
+};
+
+async function runStorageClear(target) {
+  const msg = STORAGE_CLEAR_CONFIRM[target];
+  if (msg && !window.confirm(msg)) return;
+  try {
+    const res = await apiFetch("/api/storage/clear", {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    });
+    renderStorageSummary(res.summary);
+    showToast(`Limpeza concluída: ${res.removed_count} arquivo(s) · ${formatBytesBr(res.freed_bytes)} liberados!`);
+  } catch (err) {
+    showToast(`Erro ao limpar cache: ${err.message}`, "error");
+  }
+}
+
+document.getElementById("tab-storage")?.addEventListener("click", async (e) => {
+  const clearBtn = e.target.closest("[data-storage-clear]");
+  if (clearBtn) {
+    runStorageClear(clearBtn.dataset.storageClear);
+    return;
+  }
+  const delBtn = e.target.closest("[data-storage-del-audio]");
+  if (delBtn) {
+    const fname = delBtn.dataset.storageDelAudio;
+    delBtn.disabled = true;
+    try {
+      const res = await apiFetch("/api/storage/audio-file/delete", {
+        method: "POST",
+        body: JSON.stringify({ filename: fname }),
+      });
+      renderStorageSummary(res.summary);
+      showToast(`Faixa removida do cache (${formatBytesBr(res.freed_bytes)} liberados).`);
+    } catch (err) {
+      showToast(`Erro ao remover faixa do cache: ${err.message}`, "error");
+      delBtn.disabled = false;
+    }
+  }
+});
+
+document.getElementById("btn-storage-clear-all")?.addEventListener("click", () => {
+  runStorageClear("all_caches");
+});
+
+document.getElementById("storage-audio-filter")?.addEventListener("input", () => {
+  clearTimeout(_storageFilterTimer);
+  _storageFilterTimer = setTimeout(renderStorageAudioTable, 150);
+});
+
+document.getElementById("storage-audio-sort")?.addEventListener("change", renderStorageAudioTable);
 
 // Bootstrap
 initCarouselArrows();

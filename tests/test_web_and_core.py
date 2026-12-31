@@ -87,6 +87,8 @@ class TestFastAPIBackend(unittest.TestCase):
         self.album_years_cache_file = self.tmp_path / "album_years_cache.json"
         self.audio_cache_dir = self.tmp_path / "cache_audio_default"
         self.lyrics_cache_dir = self.tmp_path / "cache_letras_default"
+        self.covers_cache_dir = self.tmp_path / "cache_capas_default"
+        self.webview_profile_dir = self.tmp_path / "webview_profile_default"
 
         save_catalog_cache(
             {
@@ -126,6 +128,8 @@ class TestFastAPIBackend(unittest.TestCase):
             mock.patch.object(ws, "ALBUM_YEARS_CACHE_FILE", self.album_years_cache_file),
             mock.patch.object(ws, "AUDIO_CACHE_DIR", self.audio_cache_dir),
             mock.patch.object(ws, "LYRICS_CACHE_DIR", self.lyrics_cache_dir),
+            mock.patch.object(ws, "COVERS_CACHE_DIR", self.covers_cache_dir),
+            mock.patch.object(ws, "WEBVIEW_PROFILE_DIR", self.webview_profile_dir),
             mock.patch.object(gl, "GENRE_CACHE_FILE", self.genre_cache),
             mock.patch.object(ws, "get_lan_ip", return_value="192.168.1.50"),
         ]
@@ -2127,6 +2131,67 @@ class TestFastAPIBackend(unittest.TestCase):
         styles_css = (ws.WEB_DIR / "styles.css").read_text(encoding="utf-8")
         self.assertIn("api.set_fullscreen", app_js)
         self.assertIn("html.fs-open", styles_css)
+
+    def test_storage_dashboard_endpoints_settings_and_clear(self):
+        from core import audio_cache as ac
+
+        api_summary = _find_route_endpoint(self.app, "/api/storage/summary", "GET")
+        api_settings = _find_route_endpoint(self.app, "/api/storage/settings", "POST")
+        api_clear = _find_route_endpoint(self.app, "/api/storage/clear", "POST")
+        api_del_audio = _find_route_endpoint(self.app, "/api/storage/audio-file/delete", "POST")
+
+        self.audio_cache_dir.mkdir(parents=True, exist_ok=True)
+        self.covers_cache_dir.mkdir(parents=True, exist_ok=True)
+        self.lyrics_cache_dir.mkdir(parents=True, exist_ok=True)
+
+        f1 = ac.make_audio_cache_path("Nirvana/1991 - Nevermind/01 - Smells Like Teen Spirit.m4a", cache_dir=self.audio_cache_dir)
+        f2 = ac.make_audio_cache_path("Blink-182/1999 - Enema/01 - Dumpweed.m4a", cache_dir=self.audio_cache_dir)
+        f1.write_bytes(b"A" * 2048)
+        f2.write_bytes(b"B" * 4096)
+        (self.covers_cache_dir / "cover1.jpg").write_bytes(b"C" * 512)
+        (self.lyrics_cache_dir / "lyr1.json").write_text('{"found": true}', encoding="utf-8")
+
+        summary = api_summary()
+        self.assertEqual(summary["categories"]["audio"]["count"], 2)
+        self.assertEqual(summary["categories"]["audio"]["bytes"], 6144)
+        self.assertEqual(summary["categories"]["covers"]["count"], 1)
+        self.assertEqual(summary["categories"]["lyrics"]["count"], 1)
+        # Mapeia de volta para nome real da faixa no catalogo
+        titles = {it["title"] for it in summary["audio_items"]}
+        self.assertIn("01 - Smells Like Teen Spirit", titles)
+
+        # Atualiza limite de cache e persiste em ui_state.json
+        upd = api_settings(ws.StorageSettingsRequest(audio_cache_max_mb=8192))
+        self.assertEqual(upd["audio_cache_max_mb"], 8192)
+        self.assertEqual(api_summary()["audio_cache_max_mb"], 8192)
+
+        # Remove arquivo especifico (e bloqueia path traversal)
+        del_res = api_del_audio(ws.StorageDeleteAudioFileRequest(filename=f1.name))
+        self.assertEqual(del_res["freed_bytes"], 2048)
+        self.assertEqual(del_res["summary"]["categories"]["audio"]["count"], 1)
+
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as ctx_trav:
+            api_del_audio(ws.StorageDeleteAudioFileRequest(filename="../ui_state.json"))
+        self.assertEqual(ctx_trav.exception.status_code, 404)
+
+        # Limpeza geral apaga caches mantendo ui_state.json / limite
+        clr = api_clear(ws.StorageClearRequest(target="all_caches"))
+        self.assertGreaterEqual(clr["removed_count"], 3)
+        self.assertEqual(clr["summary"]["categories"]["audio"]["count"], 0)
+        self.assertEqual(clr["summary"]["categories"]["covers"]["count"], 0)
+        self.assertEqual(clr["summary"]["categories"]["lyrics"]["count"], 0)
+        self.assertEqual(clr["summary"]["audio_cache_max_mb"], 8192)
+
+        # Frontend contem a nova aba Armazenamento
+        html = (ws.WEB_DIR / "index.html").read_text(encoding="utf-8")
+        app_js = (ws.WEB_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn('data-tab="storage"', html)
+        self.assertIn('id="tab-storage"', html)
+        self.assertIn('id="storage-limit-slider"', html)
+        self.assertIn('id="storage-segmented-bar"', html)
+        self.assertIn("loadStorageSummary", app_js)
 
 
 if __name__ == "__main__":

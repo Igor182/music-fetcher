@@ -42,12 +42,18 @@ from core.catalog import (
 from core.audio_cache import (
     AUDIO_CACHE_DIR,
     AUDIO_CACHE_MAX_BYTES,
+    DEFAULT_AUDIO_CACHE_MB,
+    MAX_AUDIO_CACHE_MB,
+    MIN_AUDIO_CACHE_MB,
     RCLONE_STREAM_FAST_FLAGS,
+    clear_audio_cache,
+    delete_cached_audio_filename,
     enforce_lru_limit,
     ensure_audio_cached,
     get_audio_cache_stats,
     get_cached_audio_path,
     invalidate_cached_audio,
+    list_cached_audio_entries,
     make_audio_cache_path,
     touch_cache_file,
 )
@@ -112,6 +118,7 @@ PLAYLISTS_SUMMARY_CACHE_FILE = BASE_DIR / "playlists_cache.json"
 LAST_SESSION_FILE = BASE_DIR / "last_session.json"
 UI_STATE_FILE = BASE_DIR / "ui_state.json"
 DRIVE_CACHE_FILE = BASE_DIR / "drive_cache.json"
+WEBVIEW_PROFILE_DIR = BASE_DIR / "webview_profile"
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
 
@@ -451,6 +458,7 @@ def _default_ui_state() -> dict:
         "nowplaying_open": None,
         "recent_tracks": None,
         "track_durations": None,
+        "audio_cache_max_mb": None,
         "updated_at": 0,
     }
 
@@ -541,6 +549,12 @@ def load_ui_state_store(state_path: Path = UI_STATE_FILE) -> dict:
         if isinstance(raw.get("track_durations"), dict):
             base["track_durations"] = _sanitize_track_durations(raw["track_durations"])
         try:
+            mb = int(raw.get("audio_cache_max_mb") or 0)
+            if MIN_AUDIO_CACHE_MB <= mb <= MAX_AUDIO_CACHE_MB:
+                base["audio_cache_max_mb"] = mb
+        except (TypeError, ValueError):
+            pass
+        try:
             base["updated_at"] = int(raw.get("updated_at") or 0)
         except (TypeError, ValueError):
             base["updated_at"] = 0
@@ -569,6 +583,13 @@ def save_ui_state_store(patch: dict, state_path: Path = UI_STATE_FILE) -> dict:
         merged_durs = dict(current.get("track_durations") or {})
         merged_durs.update(_sanitize_track_durations(patch["track_durations"]))
         current["track_durations"] = _sanitize_track_durations(merged_durs)
+    if "audio_cache_max_mb" in patch and patch["audio_cache_max_mb"] is not None:
+        try:
+            mb = int(patch["audio_cache_max_mb"])
+            mb = max(MIN_AUDIO_CACHE_MB, min(MAX_AUDIO_CACHE_MB, mb))
+            current["audio_cache_max_mb"] = mb
+        except (TypeError, ValueError):
+            pass
 
     current["updated_at"] = int(time.time() * 1000)
 
@@ -1160,6 +1181,193 @@ class UiStateUpdateRequest(BaseModel):
 
 class WindowFullscreenRequest(BaseModel):
     fullscreen: bool = True
+
+
+class StorageSettingsRequest(BaseModel):
+    audio_cache_max_mb: int = Field(..., ge=MIN_AUDIO_CACHE_MB, le=MAX_AUDIO_CACHE_MB)
+
+
+class StorageClearRequest(BaseModel):
+    target: str = Field(..., min_length=1)
+
+
+class StorageDeleteAudioFileRequest(BaseModel):
+    filename: str = Field(..., min_length=1)
+
+
+def _get_configured_audio_cache_max_bytes() -> int:
+    ui = load_ui_state_store(UI_STATE_FILE)
+    mb = ui.get("audio_cache_max_mb")
+    if isinstance(mb, int) and MIN_AUDIO_CACHE_MB <= mb <= MAX_AUDIO_CACHE_MB:
+        return mb * 1024 * 1024
+    return AUDIO_CACHE_MAX_BYTES
+
+
+def _dir_size_and_count(dir_path: Path, recursive: bool = True) -> tuple[int, int]:
+    if not dir_path.is_dir():
+        return (0, 0)
+    total = 0
+    count = 0
+    try:
+        iterator = dir_path.rglob("*") if recursive else dir_path.iterdir()
+        for entry in iterator:
+            try:
+                if entry.is_file():
+                    total += entry.stat().st_size
+                    count += 1
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return (total, count)
+
+
+def _clear_directory_files(dir_path: Path) -> tuple[int, int]:
+    if not dir_path.is_dir():
+        return (0, 0)
+    removed = 0
+    freed = 0
+    for entry in list(dir_path.iterdir()):
+        try:
+            if entry.is_file():
+                sz = int(entry.stat().st_size)
+                entry.unlink()
+                removed += 1
+                freed += sz
+        except OSError:
+            continue
+    return (removed, freed)
+
+
+def _build_storage_summary() -> dict:
+    max_bytes = _get_configured_audio_cache_max_bytes()
+    max_mb = max_bytes // (1024 * 1024)
+
+    audio_stats = get_audio_cache_stats(AUDIO_CACHE_DIR, max_bytes=max_bytes)
+    covers_bytes, covers_count = _dir_size_and_count(COVERS_CACHE_DIR, recursive=False)
+    lyrics_bytes, lyrics_count = _dir_size_and_count(LYRICS_CACHE_DIR, recursive=False)
+    webview_bytes, webview_count = _dir_size_and_count(WEBVIEW_PROFILE_DIR, recursive=True)
+
+    meta_files = [
+        ("Catálogo local", CATALOG_CACHE_FILE),
+        ("Gêneros de artistas", gl.GENRE_CACHE_FILE),
+        ("Anos de álbuns", ALBUM_YEARS_CACHE_FILE),
+        ("Cache de leituras do Drive", DRIVE_CACHE_FILE),
+        ("Resumo de playlists", PLAYLISTS_SUMMARY_CACHE_FILE),
+        ("Músicas Curtidas", FAVORITES_FILE),
+        ("Sessão de reprodução", LAST_SESSION_FILE),
+        ("Preferências da UI", UI_STATE_FILE),
+        ("Estado da janela", BASE_DIR / "window_state.json"),
+    ]
+    meta_bytes = 0
+    meta_count = 0
+    meta_breakdown: list[dict] = []
+    for label, fp in meta_files:
+        try:
+            if fp.is_file():
+                sz = int(fp.stat().st_size)
+                meta_bytes += sz
+                meta_count += 1
+                meta_breakdown.append({"label": label, "filename": fp.name, "size_bytes": sz})
+        except OSError:
+            continue
+
+    total_app_bytes = audio_stats["total_bytes"] + covers_bytes + lyrics_bytes + webview_bytes + meta_bytes
+
+    # Espaco livre no volume onde o app esta instalado
+    disk_total = 0
+    disk_free = 0
+    disk_used = 0
+    try:
+        du = shutil.disk_usage(str(BASE_DIR))
+        disk_total = int(du.total)
+        disk_free = int(du.free)
+        disk_used = int(du.used)
+    except OSError:
+        pass
+
+    # Mapeia arquivos de cache_audio/ de volta para artista/album/titulo reais via catalogo_cache.json
+    cache_name_map: dict[str, dict] = {}
+    catalog = load_catalog_cache(CATALOG_CACHE_FILE)
+    tracks_by_artist = (catalog or {}).get("tracks_by_artist") or {}
+    for artist_name, rel_list in tracks_by_artist.items():
+        for rel in rel_list or []:
+            norm = str(rel or "").replace("\\", "/").lstrip("/")
+            if not norm:
+                continue
+            cname = make_audio_cache_path(norm, cache_dir=AUDIO_CACHE_DIR).name
+            parts = norm.split("/")
+            art = parts[0] if len(parts) >= 2 else artist_name
+            alb = parts[1] if len(parts) >= 3 else ""
+            title = Path(parts[-1]).stem or parts[-1]
+            cache_name_map[cname] = {
+                "path": norm,
+                "artist": art,
+                "album": alb,
+                "title": title,
+            }
+
+    raw_audio_entries = list_cached_audio_entries(AUDIO_CACHE_DIR)
+    audio_items: list[dict] = []
+    for it in raw_audio_entries:
+        meta = cache_name_map.get(it["filename"])
+        audio_items.append(
+            {
+                "filename": it["filename"],
+                "size_bytes": it["size_bytes"],
+                "mtime": it["mtime"],
+                "ext": it["ext"],
+                "title": (meta or {}).get("title") or Path(it["filename"]).stem,
+                "artist": (meta or {}).get("artist") or "Faixa em cache",
+                "album": (meta or {}).get("album") or "",
+                "path": (meta or {}).get("path") or "",
+            }
+        )
+
+    return {
+        "base_dir": str(BASE_DIR),
+        "total_bytes": total_app_bytes,
+        "audio_cache_max_mb": max_mb,
+        "audio_cache_max_bytes": max_bytes,
+        "audio_cache_min_mb": MIN_AUDIO_CACHE_MB,
+        "audio_cache_limit_cap_mb": MAX_AUDIO_CACHE_MB,
+        "audio_cache_default_mb": DEFAULT_AUDIO_CACHE_MB,
+        "disk": {
+            "total_bytes": disk_total,
+            "free_bytes": disk_free,
+            "used_bytes": disk_used,
+            "drive_label": Path(BASE_DIR).drive or str(BASE_DIR.anchor or "/"),
+        },
+        "categories": {
+            "audio": {
+                "bytes": audio_stats["total_bytes"],
+                "count": audio_stats["file_count"],
+                "max_bytes": max_bytes,
+                "path": str(AUDIO_CACHE_DIR),
+            },
+            "covers": {
+                "bytes": covers_bytes,
+                "count": covers_count,
+                "path": str(COVERS_CACHE_DIR),
+            },
+            "lyrics": {
+                "bytes": lyrics_bytes,
+                "count": lyrics_count,
+                "path": str(LYRICS_CACHE_DIR),
+            },
+            "webview": {
+                "bytes": webview_bytes,
+                "count": webview_count,
+                "path": str(WEBVIEW_PROFILE_DIR),
+            },
+            "metadata": {
+                "bytes": meta_bytes,
+                "count": meta_count,
+                "files": meta_breakdown,
+            },
+        },
+        "audio_items": audio_items,
+    }
 
 
 def create_app(port: int = DEFAULT_PORT) -> FastAPI:
@@ -1810,7 +2018,7 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                     remote=remote,
                     rel_path=clean_rel,
                     cache_dir=AUDIO_CACHE_DIR,
-                    max_bytes=AUDIO_CACHE_MAX_BYTES,
+                    max_bytes=_get_configured_audio_cache_max_bytes(),
                 )
                 try:
                     size = local_file.stat().st_size
@@ -2008,7 +2216,7 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                                 target=enforce_lru_limit,
                                 kwargs={
                                     "cache_dir": cache_dir,
-                                    "max_bytes": AUDIO_CACHE_MAX_BYTES,
+                                    "max_bytes": _get_configured_audio_cache_max_bytes(),
                                     "protect_path": final_cache_path,
                                 },
                                 daemon=True,
@@ -2931,6 +3139,91 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
 
         job_id = job_manager.start_job("apply_loose_tracks", _task)
         return {"job_id": job_id}
+
+    # --- Armazenamento & Cache Local ---
+
+    @app.get("/api/storage/summary")
+    def api_storage_summary():
+        return _build_storage_summary()
+
+    @app.post("/api/storage/settings")
+    def api_storage_settings(req: StorageSettingsRequest):
+        mb = max(MIN_AUDIO_CACHE_MB, min(MAX_AUDIO_CACHE_MB, int(req.audio_cache_max_mb)))
+        save_ui_state_store({"audio_cache_max_mb": mb}, UI_STATE_FILE)
+        evicted = enforce_lru_limit(
+            cache_dir=AUDIO_CACHE_DIR,
+            max_bytes=mb * 1024 * 1024,
+        )
+        return {
+            "ok": True,
+            "audio_cache_max_mb": mb,
+            "evicted_count": int(evicted.get("evicted_count", 0)),
+            "evicted_bytes": int(evicted.get("evicted_bytes", 0)),
+            "summary": _build_storage_summary(),
+        }
+
+    @app.post("/api/storage/clear")
+    def api_storage_clear(req: StorageClearRequest):
+        target = str(req.target or "").strip().lower()
+        removed = 0
+        freed = 0
+
+        if target == "audio":
+            res = clear_audio_cache(AUDIO_CACHE_DIR, keep_fraction=0.0)
+            removed, freed = res["removed_count"], res["freed_bytes"]
+        elif target == "audio_old":
+            res = clear_audio_cache(AUDIO_CACHE_DIR, keep_fraction=0.5)
+            removed, freed = res["removed_count"], res["freed_bytes"]
+        elif target == "covers":
+            removed, freed = _clear_directory_files(COVERS_CACHE_DIR)
+        elif target == "lyrics":
+            removed, freed = _clear_directory_files(LYRICS_CACHE_DIR)
+        elif target == "drive_cache":
+            for fp in (DRIVE_CACHE_FILE, ALBUM_YEARS_CACHE_FILE):
+                try:
+                    if fp.is_file():
+                        freed += int(fp.stat().st_size)
+                        fp.unlink()
+                        removed += 1
+                except OSError:
+                    pass
+            invalidate_drive_read_caches()
+        elif target == "all_caches":
+            r_aud = clear_audio_cache(AUDIO_CACHE_DIR, keep_fraction=0.0)
+            r_cov, f_cov = _clear_directory_files(COVERS_CACHE_DIR)
+            r_lyr, f_lyr = _clear_directory_files(LYRICS_CACHE_DIR)
+            removed = r_aud["removed_count"] + r_cov + r_lyr
+            freed = r_aud["freed_bytes"] + f_cov + f_lyr
+            for fp in (DRIVE_CACHE_FILE, ALBUM_YEARS_CACHE_FILE):
+                try:
+                    if fp.is_file():
+                        freed += int(fp.stat().st_size)
+                        fp.unlink()
+                        removed += 1
+                except OSError:
+                    pass
+            invalidate_drive_read_caches()
+        else:
+            raise HTTPException(status_code=400, detail=f"Alvo de limpeza invalido: '{target}'.")
+
+        return {
+            "ok": True,
+            "target": target,
+            "removed_count": removed,
+            "freed_bytes": freed,
+            "summary": _build_storage_summary(),
+        }
+
+    @app.post("/api/storage/audio-file/delete")
+    def api_storage_delete_audio_file(req: StorageDeleteAudioFileRequest):
+        freed = delete_cached_audio_filename(req.filename, cache_dir=AUDIO_CACHE_DIR)
+        if freed <= 0:
+            raise HTTPException(status_code=404, detail="Arquivo de cache nao encontrado.")
+        return {
+            "ok": True,
+            "freed_bytes": freed,
+            "summary": _build_storage_summary(),
+        }
 
     # --- Jobs ---
 

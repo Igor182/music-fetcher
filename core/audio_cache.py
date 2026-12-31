@@ -17,7 +17,10 @@ from core.catalog import (
 from core.downloader import _build_silent_startupinfo
 
 AUDIO_CACHE_DIR = BASE_DIR / "cache_audio"
-AUDIO_CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024  # 4 GB (4096 MB)
+DEFAULT_AUDIO_CACHE_MB = 4096  # 4 GB padrao
+MIN_AUDIO_CACHE_MB = 256       # 256 MB minimo
+MAX_AUDIO_CACHE_MB = 65536     # 64 GB maximo
+AUDIO_CACHE_MAX_BYTES = DEFAULT_AUDIO_CACHE_MB * 1024 * 1024  # 4 GB (4096 MB)
 RCLONE_CACHE_DOWNLOAD_TIMEOUT = 180.0
 RCLONE_STREAM_FAST_FLAGS = (
     "--buffer-size",
@@ -175,9 +178,12 @@ def enforce_lru_limit(
         }
 
 
-def get_audio_cache_stats(cache_dir: Path = AUDIO_CACHE_DIR) -> dict:
+def get_audio_cache_stats(
+    cache_dir: Path = AUDIO_CACHE_DIR,
+    max_bytes: int = AUDIO_CACHE_MAX_BYTES,
+) -> dict:
     if not cache_dir.is_dir():
-        return {"file_count": 0, "total_bytes": 0, "max_bytes": AUDIO_CACHE_MAX_BYTES}
+        return {"file_count": 0, "total_bytes": 0, "max_bytes": max_bytes}
     total_bytes = 0
     file_count = 0
     for entry in cache_dir.iterdir():
@@ -191,8 +197,82 @@ def get_audio_cache_stats(cache_dir: Path = AUDIO_CACHE_DIR) -> dict:
     return {
         "file_count": file_count,
         "total_bytes": total_bytes,
-        "max_bytes": AUDIO_CACHE_MAX_BYTES,
+        "max_bytes": max_bytes,
     }
+
+
+def list_cached_audio_entries(cache_dir: Path = AUDIO_CACHE_DIR) -> list[dict]:
+    """Lista arquivos validos em cache_audio/ com tamanho, extensao e mtime."""
+    if not cache_dir.is_dir():
+        return []
+    entries: list[dict] = []
+    for entry in cache_dir.iterdir():
+        try:
+            if not entry.is_file() or entry.name.endswith(".part") or entry.name.startswith("."):
+                continue
+            st = entry.stat()
+            if st.st_size <= 0:
+                continue
+            entries.append(
+                {
+                    "filename": entry.name,
+                    "size_bytes": int(st.st_size),
+                    "mtime": float(st.st_mtime),
+                    "ext": entry.suffix.lower().lstrip(".") or "audio",
+                }
+            )
+        except OSError:
+            continue
+    return entries
+
+
+def delete_cached_audio_filename(filename: str, cache_dir: Path = AUDIO_CACHE_DIR) -> int:
+    """Remove um arquivo especifico dentro de cache_audio/ (sem path traversal). Retorna bytes liberados."""
+    raw = str(filename or "").strip()
+    clean_name = Path(raw).name
+    if not clean_name or clean_name != raw or clean_name.startswith("."):
+        return 0
+    target = cache_dir / clean_name
+    try:
+        resolved_dir = cache_dir.resolve()
+        resolved_target = target.resolve()
+        if resolved_target.parent != resolved_dir or not resolved_target.is_file():
+            return 0
+        size = int(resolved_target.stat().st_size)
+        resolved_target.unlink()
+        return size
+    except OSError:
+        return 0
+
+
+def clear_audio_cache(
+    cache_dir: Path = AUDIO_CACHE_DIR,
+    keep_fraction: float = 0.0,
+) -> dict:
+    """Limpa todo cache_audio/ ou mantem apenas a fracao mais recente (ex: 0.5 = remove 50% mais antigos)."""
+    if not cache_dir.is_dir():
+        return {"removed_count": 0, "freed_bytes": 0}
+    with _LRU_LOCK:
+        items = list_cached_audio_entries(cache_dir)
+        if not items:
+            return {"removed_count": 0, "freed_bytes": 0}
+        items.sort(key=lambda x: x["mtime"])  # mais antigos primeiro
+        if keep_fraction <= 0.0:
+            to_remove = items
+        else:
+            keep_cnt = max(0, int(len(items) * min(0.95, keep_fraction)))
+            to_remove = items[: max(0, len(items) - keep_cnt)]
+        removed = 0
+        freed = 0
+        for it in to_remove:
+            target = cache_dir / it["filename"]
+            try:
+                target.unlink()
+                removed += 1
+                freed += it["size_bytes"]
+            except OSError:
+                continue
+        return {"removed_count": removed, "freed_bytes": freed}
 
 
 def _download_remote_to_file(remote: str, clean_rel: str, dest_path: Path) -> None:
