@@ -1143,7 +1143,7 @@ class TestFastAPIBackend(unittest.TestCase):
 
         with (
             mock.patch.object(ws, "AUDIO_CACHE_DIR", cache_dir),
-            mock.patch.object(ws, "_get_remote_file_size", return_value=100),
+            mock.patch.object(ws, "_get_remote_file_size", return_value=100) as m_size_initial,
             mock.patch.object(ws.subprocess, "Popen", side_effect=fake_popen),
             mock.patch.object(ac, "_download_remote_to_file", side_effect=fake_download_to_file),
         ):
@@ -1152,11 +1152,13 @@ class TestFastAPIBackend(unittest.TestCase):
             self.assertEqual(resp1.status_code, 200)
             self.assertEqual(resp1.media_type, "audio/mp4")
             self.assertEqual(resp1.headers["accept-ranges"], "bytes")
-            self.assertEqual(resp1.headers["content-length"], "100")
+            # Nao bloqueia em rclone lsjson antes de comecar o stream inicial
+            self.assertEqual(m_size_initial.call_count, 0)
             self.assertEqual(len(cat_cmds), 1)
             self.assertIn("--buffer-size", cat_cmds[0])
-            self.assertIn("32M", cat_cmds[0])
+            self.assertIn("16M", cat_cmds[0])
             self.assertIn("--low-level-retries", cat_cmds[0])
+            self.assertIn("6", cat_cmds[0])
 
             # Consome o stream progressivo (simula navegador recebendo chunks) -> grava cache_audio/ em paralelo
             import asyncio

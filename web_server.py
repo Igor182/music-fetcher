@@ -825,8 +825,8 @@ def _validate_stream_rel_path(raw_path: str) -> tuple[str, str]:
     return clean, content_type
 
 
-def _get_remote_file_size(remote: str, clean_rel: str) -> int | None:
-    """Retorna o tamanho exato (bytes) do arquivo no Drive com cache persistente em disco + memoria."""
+def _get_cached_remote_file_size_only(remote: str, clean_rel: str) -> int | None:
+    """Consulta apenas o cache em RAM/disco sem disparar rclone lsjson."""
     _ensure_drive_disk_cache_loaded()
     cache_key = f"{remote}/{clean_rel}"
     now = time.time()
@@ -834,10 +834,18 @@ def _get_remote_file_size(remote: str, clean_rel: str) -> int | None:
         cached = _STREAM_SIZE_CACHE.get(cache_key)
         if cached and (now - cached[0]) < _DRIVE_CACHE_TTL:
             return cached[1]
+    return None
 
+
+def _get_remote_file_size(remote: str, clean_rel: str) -> int | None:
+    """Retorna o tamanho exato (bytes) do arquivo no Drive com cache persistente em disco + memoria."""
+    cached_size = _get_cached_remote_file_size_only(remote, clean_rel)
+    if cached_size is not None:
+        return cached_size
+
+    cache_key = f"{remote}/{clean_rel}"
     commands = (
-        ["rclone", "lsjson", "--stat", "--no-modtime", "--no-mimetype", cache_key],
-        ["rclone", "lsjson", "--files-only", "--no-modtime", "--no-mimetype", cache_key],
+        ["rclone", "lsjson", "--stat", "--no-modtime", "--no-mimetype", "--low-level-retries", "5", cache_key],
     )
     last_stderr = ""
     last_rc = 0
@@ -849,7 +857,7 @@ def _get_remote_file_size(remote: str, clean_rel: str) -> int | None:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=15.0,
+                timeout=20.0,
                 creationflags=SUBPROCESS_NO_WINDOW_FLAGS,
                 startupinfo=_build_silent_startupinfo(),
             )
@@ -2049,7 +2057,16 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         """
         global _ACTIVE_LIVE_STREAMS
 
-        total_size = _get_remote_file_size(remote, clean_rel)
+        # Verifica se o pedido e do inicio (sem Range ou Range: bytes=0-) para evitar chamar
+        # rclone lsjson bloqueante antes do rclone cat quando o tamanho ainda nao esta em cache
+        is_open_start_range = (
+            not range_header
+            or re.fullmatch(r"bytes=0-\s*", range_header, flags=re.IGNORECASE) is not None
+        )
+        total_size = _get_cached_remote_file_size_only(remote, clean_rel)
+        if total_size is None and not is_open_start_range:
+            total_size = _get_remote_file_size(remote, clean_rel)
+
         headers: dict[str, str] = {
             "Accept-Ranges": "bytes",
             "Cache-Control": "private, max-age=3600",
@@ -2093,7 +2110,8 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         except OSError as exc:
             raise HTTPException(status_code=502, detail=f"Falha ao iniciar streaming: {exc}") from exc
 
-        stream_key = f"{client_host}:{clean_rel.casefold()}"
+        # Inclui start na chave para nao matar probes de Range paralelos do mesmo .m4a
+        stream_key = f"{client_host}:{clean_rel.casefold()}:{start}"
         _register_stream_process(stream_key, proc, cancel_previous=True)
 
         # Le o primeiro chunk imediatamente para validar erro/404 antes de abrir o stream HTTP
@@ -2120,7 +2138,27 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             det_low = (err.detail or "").lower()
             if "nao encontrado" in msg_low or "not found" in det_low:
                 raise HTTPException(status_code=404, detail=err.message)
-            raise HTTPException(status_code=502, detail=err.message)
+            # Fallback automatico para download completo em cache_audio/ em caso de falha transitoria no rclone cat
+            try:
+                cached_fb = ensure_audio_cached(
+                    remote=remote,
+                    rel_path=clean_rel,
+                    cache_dir=AUDIO_CACHE_DIR,
+                    max_bytes=_get_configured_audio_cache_max_bytes(),
+                )
+                return _build_local_audio_response(
+                    cached_fb,
+                    content_type,
+                    range_header=range_header,
+                    method="GET",
+                )
+            except RcloneError as fb_err:
+                fb_low = fb_err.message.lower()
+                if "nao encontrado" in fb_low or "not found" in (fb_err.detail or "").lower():
+                    raise HTTPException(status_code=404, detail=fb_err.message)
+                raise HTTPException(status_code=502, detail=fb_err.message)
+            except Exception:
+                raise HTTPException(status_code=502, detail=err.message)
 
         # Prepara caminho temporario para salvar no cache_audio/ em paralelo se vier do inicio ao fim
         cache_dir = AUDIO_CACHE_DIR

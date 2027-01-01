@@ -24,26 +24,28 @@ AUDIO_CACHE_MAX_BYTES = DEFAULT_AUDIO_CACHE_MB * 1024 * 1024  # 4 GB (4096 MB)
 RCLONE_CACHE_DOWNLOAD_TIMEOUT = 180.0
 RCLONE_STREAM_FAST_FLAGS = (
     "--buffer-size",
-    "32M",
+    "16M",
     "--low-level-retries",
-    "2",
+    "6",
     "--retries",
-    "2",
+    "3",
     "--contimeout",
-    "12s",
+    "20s",
+    "--log-level",
+    "ERROR",
 )
 RCLONE_CACHE_FAST_FLAGS = (
     "--no-traverse",
     "--no-check-dest",
     "--ignore-times",
     "--buffer-size",
-    "32M",
+    "16M",
     "--retries",
-    "2",
+    "3",
     "--low-level-retries",
-    "2",
+    "6",
     "--contimeout",
-    "12s",
+    "20s",
 )
 STALE_PART_MAX_AGE_SECONDS = 3600.0
 

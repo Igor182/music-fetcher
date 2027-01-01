@@ -5687,6 +5687,48 @@ function playFromQueue(queueItems, startIndex = 0, queueLabel = "", options = {}
   playPreviewTrack(state.player.queue[state.player.queueIndex], { preserveQueue: true });
 }
 
+async function playAudioElementWithAutoRetry(trackPath) {
+  const attemptPlay = async (retryBust = false) => {
+    const qs = retryBust ? `&r=${Date.now()}` : "";
+    mpAudio.pause();
+    mpAudio.src = `/api/stream?path=${encodeURIComponent(trackPath)}${qs}`;
+    mpAudio.load();
+    await mpAudio.play();
+  };
+
+  try {
+    await attemptPlay(false);
+    return true;
+  } catch (err) {
+    if (err && err.name === "AbortError") return false;
+    if (state.player.path !== trackPath) return false;
+    // Retry automatico unico se o Drive deu rate-limit/502 transitorio (NotSupportedError)
+    const isSourceErr =
+      (err && err.name === "NotSupportedError") ||
+      (err && /no supported sources|failed to load/i.test(String(err.message || "")));
+    if (isSourceErr) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      if (state.player.path !== trackPath) return false;
+      try {
+        await attemptPlay(true);
+        return true;
+      } catch (err2) {
+        if (err2 && err2.name === "AbortError") return false;
+        throw err2;
+      }
+    }
+    throw err;
+  }
+}
+
+function formatPlaybackErrorMessage(err) {
+  const raw = String((err && err.message) || err || "");
+  if (/no supported sources|failed to load/i.test(raw)) {
+    return "O Google Drive demorou ou limitou a resposta para esta faixa. Clique em Play novamente em alguns segundos.";
+  }
+  return raw || "Erro desconhecido ao reproduzir.";
+}
+
 async function loadAndPlayCurrentRestoredTrack() {
   if (!state.player.path) return;
   if (state.player.isLoading && Date.now() - (state.player.loadStartedAt || 0) < 1800) {
@@ -5704,11 +5746,9 @@ async function loadAndPlayCurrentRestoredTrack() {
   state.player.pendingSeekTime = resumeAt;
   syncTrackPlayButtons();
 
-  mpAudio.src = `/api/stream?path=${encodeURIComponent(state.player.path)}`;
-  mpAudio.load();
-
   try {
-    await mpAudio.play();
+    const started = await playAudioElementWithAutoRetry(state.player.path);
+    if (!started) return;
     recordRecentTrack({
       path: state.player.path,
       title: state.player.title,
@@ -5723,7 +5763,7 @@ async function loadAndPlayCurrentRestoredTrack() {
     if (err && err.name === "AbortError") return;
     state.player.isLoading = false;
     syncTrackPlayButtons();
-    showToast(`Falha ao retomar reprodução: ${err.message}`, "error");
+    showToast(`Falha ao retomar reprodução: ${formatPlaybackErrorMessage(err)}`, "error");
   }
 }
 
@@ -5808,12 +5848,9 @@ async function playPreviewTrack({ path, title, artist, album, duration = null },
   updateMediaSessionMetadata();
   updateMediaSessionPositionState();
 
-  mpAudio.pause();
-  mpAudio.src = `/api/stream?path=${encodeURIComponent(path)}`;
-  mpAudio.load();
-
   try {
-    await mpAudio.play();
+    const started = await playAudioElementWithAutoRetry(path);
+    if (!started) return;
     updateMediaSessionMetadata();
     updateMediaSessionPlaybackState();
     updateMediaSessionPositionState();
@@ -5821,7 +5858,7 @@ async function playPreviewTrack({ path, title, artist, album, duration = null },
     if (err && err.name === "AbortError") return;
     state.player.isLoading = false;
     syncTrackPlayButtons();
-    showToast(`Falha ao iniciar reprodução: ${err.message}`, "error");
+    showToast(`Falha ao iniciar reprodução: ${formatPlaybackErrorMessage(err)}`, "error");
   }
 }
 
@@ -5890,9 +5927,19 @@ mpPlayBtn.addEventListener("click", async () => {
   }
   if (mpAudio.paused || mpAudio.ended) {
     try {
-      await mpAudio.play();
+      // Se o elemento <audio> ficou em estado de erro anterior (networkState=3 ou error), recarrega o stream
+      if (mpAudio.error || mpAudio.networkState === 3 || !mpAudio.src) {
+        state.player.isLoading = true;
+        state.player.loadStartedAt = Date.now();
+        syncTrackPlayButtons();
+        await playAudioElementWithAutoRetry(state.player.path);
+      } else {
+        await mpAudio.play();
+      }
     } catch (err) {
-      showToast(`Erro ao reproduzir: ${err.message}`, "error");
+      if (err && err.name === "AbortError") return;
+      state.player.isLoading = false;
+      showToast(`Erro ao reproduzir: ${formatPlaybackErrorMessage(err)}`, "error");
     }
   } else {
     mpAudio.pause();
