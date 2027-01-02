@@ -364,14 +364,42 @@ def invalidate_cover_cache(artist: str, album: str = "", cache_dir: Path = COVER
     """Remove do cache_capas/ a capa (ou marcador .miss) de um artista/album especifico."""
     if not artist or not cache_dir.is_dir():
         return
+    keys = {make_cover_cache_key(artist, clean_album_for_search(album))}
+    if album:
+        keys.add(make_cover_cache_key(artist, album))
+    for key in keys:
+        for ext in (".jpg", ".jpeg", ".png", ".webp", ".miss"):
+            p = cache_dir / f"{key}{ext}"
+            try:
+                if p.is_file():
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def save_cover_bytes_to_cache(
+    artist: str,
+    album: str,
+    data: bytes,
+    mime: str = "",
+    cache_dir: Path = COVERS_CACHE_DIR,
+) -> Path | None:
+    """Grava (sobrescrevendo) a capa de um artista/album diretamente em cache_capas/."""
+    detected = _detect_image_mime(data, mime)
+    if not artist or not data or not detected:
+        return None
+    invalidate_cover_cache(artist, album, cache_dir=cache_dir)
     key = make_cover_cache_key(artist, clean_album_for_search(album))
-    for ext in (".jpg", ".jpeg", ".png", ".webp", ".miss"):
-        p = cache_dir / f"{key}{ext}"
-        try:
-            if p.is_file():
-                p.unlink(missing_ok=True)
-        except OSError:
-            pass
+    ext = ".png" if detected == "image/png" else (".webp" if detected == "image/webp" else ".jpg")
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        final_path = cache_dir / f"{key}{ext}"
+        tmp_path = cache_dir / f"{key}{ext}.tmp"
+        tmp_path.write_bytes(data)
+        os.replace(tmp_path, final_path)
+        return final_path
+    except OSError:
+        return None
 
 
 def clear_album_covers_cache(cache_dir: Path = COVERS_CACHE_DIR) -> int:
@@ -1151,6 +1179,23 @@ def _save_album_year_entry(key: str, year: str, cache_path: Path = ALBUM_YEARS_C
             os.replace(tmp, cache_path)
         except OSError:
             pass
+
+
+def save_album_year_cache_entry(
+    artist: str,
+    album: str,
+    year: str,
+    cache_path: Path = ALBUM_YEARS_CACHE_FILE,
+) -> None:
+    """Salva o ano de um album no cache persistente album_years_cache.json."""
+    clean_alb = str(album or "").strip()
+    if not artist or not clean_alb or _is_loose_album_name(clean_alb):
+        return
+    clean_yr = _extract_year_from_string(str(year or ""))
+    if not clean_yr:
+        return
+    key = _make_album_year_key(artist, clean_alb)
+    _save_album_year_entry(key, clean_yr, cache_path=cache_path)
 
 
 def get_cached_album_year(

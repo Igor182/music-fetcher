@@ -995,6 +995,16 @@ def extrair_metadados_originais(caminho_local: Path, caminho_relativo: str) -> d
             if apics:
                 meta["cover_bytes"] = bytes(apics[0].data)
                 meta["cover_is_png"] = "png" in (apics[0].mime or "").lower()
+        elif ext == ".flac":
+            from mutagen.flac import FLAC
+
+            fl = FLAC(caminho_local)
+            if not meta.get("album_artist") and fl.get("albumartist"):
+                meta["album_artist"] = str(fl["albumartist"][0]).strip()
+            if fl.pictures:
+                pic = fl.pictures[0]
+                meta["cover_bytes"] = bytes(pic.data)
+                meta["cover_is_png"] = "png" in (pic.mime or "").lower()
     except Exception:
         pass
 
@@ -1100,15 +1110,30 @@ def aplicar_metadados_fallback(
             if changed:
                 m4a.save()
         elif ext == ".mp3":
+            from mutagen.id3 import TALB, TDRC, TIT2, TPE1, TPE2, TRCK
+
             try:
                 tags = ID3(caminho_novo)
             except ID3NoHeaderError:
                 tags = ID3()
             changed = False
+            if meta_orig.get("title") and (overwrite or not tags.get("TIT2")):
+                tags.setall("TIT2", [TIT2(encoding=3, text=[str(meta_orig["title"])])])
+                changed = True
+            if meta_orig.get("artist") and (overwrite or not tags.get("TPE1")):
+                tags.setall("TPE1", [TPE1(encoding=3, text=[str(meta_orig["artist"])])])
+                changed = True
             if album_artist and (overwrite or not tags.get("TPE2")):
-                from mutagen.id3 import TPE2
-
-                tags.setall("TPE2", [TPE2(encoding=3, text=[album_artist])])
+                tags.setall("TPE2", [TPE2(encoding=3, text=[str(album_artist)])])
+                changed = True
+            if meta_orig.get("album") and (overwrite or not tags.get("TALB")):
+                tags.setall("TALB", [TALB(encoding=3, text=[str(meta_orig["album"])])])
+                changed = True
+            if meta_orig.get("year") and (overwrite or not tags.get("TDRC")):
+                tags.setall("TDRC", [TDRC(encoding=3, text=[str(meta_orig["year"])])])
+                changed = True
+            if meta_orig.get("track") and (overwrite or not tags.get("TRCK")):
+                tags.setall("TRCK", [TRCK(encoding=3, text=[str(meta_orig["track"])])])
                 changed = True
             if cover_bytes and (overwrite or not tags.getall("APIC")):
                 tags.delall("APIC")
@@ -1124,6 +1149,40 @@ def aplicar_metadados_fallback(
                 changed = True
             if changed:
                 tags.save(caminho_novo, v2_version=3)
+        elif ext == ".flac":
+            from mutagen.flac import FLAC, Picture
+
+            fl = FLAC(caminho_novo)
+            changed = False
+            if meta_orig.get("title") and (overwrite or not fl.get("title")):
+                fl["title"] = [str(meta_orig["title"])]
+                changed = True
+            if meta_orig.get("artist") and (overwrite or not fl.get("artist")):
+                fl["artist"] = [str(meta_orig["artist"])]
+                changed = True
+            if album_artist and (overwrite or not fl.get("albumartist")):
+                fl["albumartist"] = [str(album_artist)]
+                changed = True
+            if meta_orig.get("album") and (overwrite or not fl.get("album")):
+                fl["album"] = [str(meta_orig["album"])]
+                changed = True
+            if meta_orig.get("year") and (overwrite or not fl.get("date")):
+                fl["date"] = [str(meta_orig["year"])]
+                changed = True
+            if meta_orig.get("track") and (overwrite or not fl.get("tracknumber")):
+                fl["tracknumber"] = [str(meta_orig["track"])]
+                changed = True
+            if cover_bytes and (overwrite or not fl.pictures):
+                pic = Picture()
+                pic.type = 3
+                pic.mime = "image/png" if cover_is_png else "image/jpeg"
+                pic.desc = "Cover"
+                pic.data = cover_bytes
+                fl.clear_pictures()
+                fl.add_picture(pic)
+                changed = True
+            if changed:
+                fl.save()
     except Exception:
         pass
 

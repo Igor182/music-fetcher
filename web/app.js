@@ -4,6 +4,7 @@ const STORAGE_KEY_TRACK_DURATIONS = "music_fetcher_track_durations";
 const STORAGE_KEY_THEME = "music_fetcher_theme";
 const STORAGE_KEY_ACCENT = "music_fetcher_accent";
 const STORAGE_KEY_NOWPLAYING_OPEN = "music_fetcher_nowplaying_open";
+const STORAGE_KEY_SIDEBAR_COLLAPSED = "music_fetcher_sidebar_collapsed";
 const STORAGE_KEY_PLAYER_VOLUME = "music_fetcher_player_volume";
 const STORAGE_KEY_PLAYER_SHUFFLE = "music_fetcher_player_shuffle";
 const STORAGE_KEY_PLAYER_REPEAT = "music_fetcher_player_repeat";
@@ -118,6 +119,7 @@ async function restoreUiStateFromServer() {
         catalog_view: state.catalogView,
         artist_albums_view: state.artistAlbumsView,
         nowplaying_open: Boolean(state.player.nowPlayingOpen),
+        sidebar_collapsed: loadSavedSidebarCollapsed(),
         recent_tracks: loadRecentTracksFromStorage(),
         track_durations: state.trackDurations,
       });
@@ -137,6 +139,9 @@ async function restoreUiStateFromServer() {
       }
       if (typeof srv.nowplaying_open === "boolean" && srv.nowplaying_open !== state.player.nowPlayingOpen) {
         toggleNowPlayingPanel(srv.nowplaying_open);
+      }
+      if (typeof srv.sidebar_collapsed === "boolean") {
+        applySidebarCollapsed(srv.sidebar_collapsed, { persist: false });
       }
       if (srv.track_durations && typeof srv.track_durations === "object") {
         state.trackDurations = { ...srv.track_durations, ...state.trackDurations };
@@ -167,6 +172,48 @@ async function restoreUiStateFromServer() {
     // fallback silencioso ao localStorage
   }
 }
+
+function loadSavedSidebarCollapsed() {
+  try {
+    return localStorage.getItem(STORAGE_KEY_SIDEBAR_COLLAPSED) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function applySidebarCollapsed(collapsed, { persist = true } = {}) {
+  const isCollapsed = Boolean(collapsed);
+  const sidebarEl = document.getElementById("app-sidebar");
+  const toggleBtn = document.getElementById("btn-sidebar-toggle");
+  if (sidebarEl) {
+    sidebarEl.classList.toggle("collapsed", isCollapsed);
+  }
+  if (toggleBtn) {
+    const label = isCollapsed ? "Expandir menu lateral" : "Recolher menu lateral";
+    toggleBtn.title = label;
+    toggleBtn.setAttribute("aria-label", label);
+    toggleBtn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY_SIDEBAR_COLLAPSED, isCollapsed ? "1" : "0");
+  } catch {
+    // ignore
+  }
+  if (persist) {
+    schedulePersistUiState({ sidebar_collapsed: isCollapsed });
+  }
+}
+
+(function initSidebarCollapseToggle() {
+  applySidebarCollapsed(loadSavedSidebarCollapsed(), { persist: false });
+  const btn = document.getElementById("btn-sidebar-toggle");
+  if (!btn) return;
+  btn.addEventListener("click", () => {
+    const sidebarEl = document.getElementById("app-sidebar");
+    const next = sidebarEl ? !sidebarEl.classList.contains("collapsed") : !loadSavedSidebarCollapsed();
+    applySidebarCollapsed(next, { persist: true });
+  });
+})();
 
 function saveTrackDurationCache(path, duration) {
   if (!path || !Number.isFinite(duration) || duration <= 0) return;
@@ -414,6 +461,13 @@ function getCoverPalette(seed) {
   return COVER_PALETTES[hash % COVER_PALETTES.length];
 }
 
+const _coverVersionMap = new Map();
+
+function bumpCoverVersion(artist, album = "") {
+  const key = `${String(artist || "").trim().toLowerCase()}|${String(album || "").trim().toLowerCase()}`;
+  _coverVersionMap.set(key, Date.now());
+}
+
 function buildCoverUrl(artist, album = "") {
   const params = new URLSearchParams({ artist: String(artist || "") });
   const cleanAlb = String(album || "").trim();
@@ -421,6 +475,9 @@ function buildCoverUrl(artist, album = "") {
     params.set("album", cleanAlb);
     params.set("src", "embedded");
   }
+  const key = `${String(artist || "").trim().toLowerCase()}|${cleanAlb.toLowerCase()}`;
+  const ver = _coverVersionMap.get(key);
+  if (ver) params.set("v", String(ver));
   return `/api/cover?${params.toString()}`;
 }
 
@@ -2427,7 +2484,13 @@ function renderArtistDetailsHtml(tree) {
   const viewMode = state.artistAlbumsView === "lista" ? "lista" : "grade";
   const toolbarHtml = `
     <div class="artist-albums-toolbar">
-      <span class="artist-albums-summary">Discografia · ${tree.albums.length} álbum(ns) · ${tree.total_tracks} faixa(s)</span>
+      <div class="artist-albums-toolbar-left">
+        <span class="artist-albums-summary">Discografia · ${tree.albums.length} álbum(ns) · ${tree.total_tracks} faixa(s)</span>
+        <div class="artist-albums-play-actions">
+          <button type="button" class="btn btn-primary btn-xs" data-artist-play-all="${escapeHtml(tree.artist)}" title="Reproduzir todas as faixas de ${escapeHtml(tree.artist)}">▶ Tocar artista</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-artist-shuffle-all="${escapeHtml(tree.artist)}" title="Tocar todas as faixas de ${escapeHtml(tree.artist)} em modo aleatório">🔀 Aleatório</button>
+        </div>
+      </div>
       <div class="view-toggle" role="group" aria-label="Modo de visualização dos álbuns">
         <button type="button" class="view-toggle-btn ${viewMode === "lista" ? "active" : ""}" data-albums-view="lista" title="Álbuns em lista">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
@@ -2914,6 +2977,43 @@ document.getElementById("catalog-artist-list").addEventListener("click", async (
   if (albumsViewBtn) {
     e.stopPropagation();
     setArtistAlbumsViewPreference(albumsViewBtn.dataset.albumsView);
+    return;
+  }
+
+  const artistPlayBtn = e.target.closest("[data-artist-play-all], [data-artist-shuffle-all]");
+  if (artistPlayBtn) {
+    e.stopPropagation();
+    const isShuffle = Boolean(artistPlayBtn.dataset.artistShuffleAll);
+    const artName = artistPlayBtn.dataset.artistShuffleAll || artistPlayBtn.dataset.artistPlayAll;
+    const tree = state.expandedArtists.get(artName);
+    if (tree && Array.isArray(tree.albums)) {
+      const allTracks = [];
+      tree.albums.forEach((alb) => {
+        (alb.tracks || []).forEach((t) => {
+          allTracks.push({
+            path: t.path,
+            title: formatTrackDisplayTitle(t.filename),
+            artist: tree.artist || artName,
+            album: alb.album,
+          });
+        });
+      });
+      if (!allTracks.length) {
+        showToast("Este artista não possui faixas reproduzíveis.", "warn");
+        return;
+      }
+      playFromQueue(
+        allTracks,
+        0,
+        tree.artist || artName,
+        isShuffle ? { forceShuffle: true } : { forceSequential: true }
+      );
+      showToast(
+        isShuffle
+          ? `Tocando ${tree.artist || artName} em modo aleatório (${allTracks.length} faixas)!`
+          : `Tocando ${tree.artist || artName} (${allTracks.length} faixas)!`
+      );
+    }
     return;
   }
 
@@ -5521,7 +5621,56 @@ function getEffectiveDuration() {
   if (Number.isFinite(state.player.estimatedDuration) && state.player.estimatedDuration > 0) {
     return state.player.estimatedDuration;
   }
+  const key = (state.player.path || "").toLowerCase();
+  const cachedDur = key ? state.trackDurations[key] : null;
+  if (Number.isFinite(cachedDur) && cachedDur > 0) {
+    return cachedDur;
+  }
   return null;
+}
+
+let _durationHintTimer = null;
+
+function clearDurationHintTimer() {
+  if (_durationHintTimer) {
+    clearTimeout(_durationHintTimer);
+    _durationHintTimer = null;
+  }
+}
+
+async function fetchStreamDurationHint(trackPath, attempt = 0) {
+  if (!trackPath || state.player.path !== trackPath) return;
+  if (Number.isFinite(mpAudio.duration) && mpAudio.duration > 0) return;
+  try {
+    const res = await fetch(`/api/stream/duration?path=${encodeURIComponent(trackPath)}`);
+    if (!res.ok || state.player.path !== trackPath) return;
+    const data = await res.json();
+    const dur = Number(data && data.duration);
+    if (Number.isFinite(dur) && dur > 0) {
+      state.player.estimatedDuration = dur;
+      saveTrackDurationCache(trackPath, dur);
+      updateSeekUi();
+      saveLastTrackState();
+      updateMediaSessionPositionState();
+      return;
+    }
+  } catch {
+    // ignore
+  }
+  if (attempt < 4 && state.player.path === trackPath && !getEffectiveDuration()) {
+    clearDurationHintTimer();
+    _durationHintTimer = setTimeout(() => {
+      _durationHintTimer = null;
+      fetchStreamDurationHint(trackPath, attempt + 1);
+    }, attempt === 0 ? 1200 : 2500);
+  }
+}
+
+function setSeekFillPct(curSec, durSec) {
+  const pct = durSec > 0 ? Math.min(100, Math.max(0, (curSec / durSec) * 100)) : 0;
+  const pctStr = `${pct.toFixed(2)}%`;
+  mpSeek.style.setProperty("--seek-pct", pctStr);
+  if (fsSeek) fsSeek.style.setProperty("--seek-pct", pctStr);
 }
 
 function updateQueueNavButtons() {
@@ -5815,6 +5964,7 @@ async function playPreviewTrack({ path, title, artist, album, duration = null },
   state.player.isLoading = true;
   state.player.loadStartedAt = Date.now();
   clearScheduledPrefetch();
+  clearDurationHintTimer();
 
   mpEl.classList.remove("is-idle");
   mpPlayBtn.disabled = false;
@@ -5824,11 +5974,13 @@ async function playPreviewTrack({ path, title, artist, album, duration = null },
   updateMiniPlayerSubtitle();
   updateMiniPlayerCover(state.player.artist, state.player.album);
 
+  const initialDur = getEffectiveDuration();
   mpSeek.value = "0";
-  mpSeek.max = state.player.estimatedDuration ? String(state.player.estimatedDuration) : "100";
+  mpSeek.max = initialDur ? String(initialDur) : "100";
+  setSeekFillPct(0, initialDur || 100);
   mpCurTime.textContent = "0:00";
-  mpDuration.textContent = state.player.estimatedDuration
-    ? formatDuration(state.player.estimatedDuration)
+  mpDuration.textContent = initialDur
+    ? formatDuration(initialDur)
     : "--:--";
   if (fsSeek) {
     fsSeek.value = "0";
@@ -5950,10 +6102,12 @@ mpPlayBtn.addEventListener("click", async () => {
 function syncSeekBarsImmediate(seconds) {
   const valStr = String(seconds);
   const formatted = formatDuration(seconds);
+  const maxVal = getEffectiveDuration() || parseFloat(mpSeek.max) || 0;
   mpSeek.value = valStr;
   mpCurTime.textContent = formatted;
   if (fsSeek) fsSeek.value = valStr;
   if (fsCurTime) fsCurTime.textContent = formatted;
+  setSeekFillPct(seconds, maxVal);
 }
 
 function performSafeSeek(targetSeconds) {
@@ -6071,6 +6225,9 @@ mpAudio.addEventListener("playing", () => {
   updateMediaSessionPlaybackState();
   updateMediaSessionPositionState();
   schedulePrefetchAfterPlaying(state.player.path);
+  if (state.player.path && !getEffectiveDuration()) {
+    fetchStreamDurationHint(state.player.path, 0);
+  }
 });
 
 mpAudio.addEventListener("canplay", () => {
@@ -6152,11 +6309,10 @@ function updateSeekUi() {
     const clampedNum = Math.min(cur, dur);
     const clamped = String(clampedNum);
     mpSeek.value = clamped;
-    if (fsSeek) {
-      fsSeek.value = clamped;
-      const pct = dur > 0 ? Math.min(100, Math.max(0, (clampedNum / dur) * 100)) : 0;
-      fsSeek.style.setProperty("--seek-pct", `${pct.toFixed(2)}%`);
-    }
+    if (fsSeek) fsSeek.value = clamped;
+    setSeekFillPct(clampedNum, dur);
+  } else {
+    setSeekFillPct(0, 100);
   }
   if (typeof updateActiveLyricLine === "function") {
     updateActiveLyricLine(cur);
@@ -6217,12 +6373,9 @@ mpAudio.addEventListener("progress", applyPendingSeekIfReady);
       mpCurTime.textContent = formatted;
       if (fsCurTime) fsCurTime.textContent = formatted;
       if (seekInput !== mpSeek) mpSeek.value = String(val);
-      if (fsSeek) {
-        if (seekInput !== fsSeek) fsSeek.value = String(val);
-        const maxVal = parseFloat(fsSeek.max) || getEffectiveDuration() || 0;
-        const pct = maxVal > 0 ? Math.min(100, Math.max(0, (val / maxVal) * 100)) : 0;
-        fsSeek.style.setProperty("--seek-pct", `${pct.toFixed(2)}%`);
-      }
+      if (fsSeek && seekInput !== fsSeek) fsSeek.value = String(val);
+      const maxVal = getEffectiveDuration() || parseFloat(mpSeek.max) || 0;
+      setSeekFillPct(val, maxVal);
     }
   });
 
@@ -6296,8 +6449,67 @@ function closeTrackContextMenu() {
   state.contextTrack = null;
 }
 
+const albumCtxMenuEl = document.getElementById("album-context-menu");
+
+function closeAlbumContextMenu() {
+  if (!albumCtxMenuEl) return;
+  albumCtxMenuEl.classList.add("hidden");
+  state.contextAlbum = null;
+}
+
+function extractAlbumFromContextTarget(targetEl) {
+  if (!targetEl) return null;
+  const card = targetEl.closest("[data-open-album-artist][data-open-album-name]");
+  if (card) {
+    return {
+      artist: card.dataset.openAlbumArtist || "",
+      album: card.dataset.openAlbumName || "",
+    };
+  }
+  const homeAlb = targetEl.closest(".home-album-card[data-home-album-idx]");
+  if (homeAlb) {
+    const idx = parseInt(homeAlb.dataset.homeAlbumIdx, 10);
+    const alb = (state.homeRandomAlbums || [])[idx];
+    if (alb && alb.artist && alb.album) {
+      return { artist: alb.artist, album: alb.album };
+    }
+  }
+  if (targetEl.closest("#album-hero-cover") && state.activeAlbum) {
+    return { artist: state.activeAlbum.artist, album: state.activeAlbum.album };
+  }
+  return null;
+}
+
+function openAlbumContextMenu(albumInfo, clientX, clientY) {
+  if (!albumCtxMenuEl || !albumInfo || !albumInfo.artist || !albumInfo.album) return;
+  closeTrackContextMenu();
+  state.contextAlbum = albumInfo;
+
+  const parsed = parseAlbumTitleAndYear(albumInfo.album);
+  document.getElementById("ctx-album-title").textContent = parsed.cleanTitle || albumInfo.album;
+  document.getElementById("ctx-album-artist").textContent = albumInfo.artist;
+
+  albumCtxMenuEl.classList.remove("hidden");
+  albumCtxMenuEl.style.left = "0px";
+  albumCtxMenuEl.style.top = "0px";
+
+  const rect = albumCtxMenuEl.getBoundingClientRect();
+  const pad = 10;
+  let left = clientX;
+  let top = clientY;
+  if (left + rect.width + pad > window.innerWidth) {
+    left = Math.max(pad, window.innerWidth - rect.width - pad);
+  }
+  if (top + rect.height + pad > window.innerHeight) {
+    top = Math.max(pad, window.innerHeight - rect.height - pad);
+  }
+  albumCtxMenuEl.style.left = `${left}px`;
+  albumCtxMenuEl.style.top = `${top}px`;
+}
+
 function openTrackContextMenu(track, clientX, clientY) {
   if (!ctxMenuEl || !track || !track.path) return;
+  closeAlbumContextMenu();
   state.contextTrack = track;
 
   document.getElementById("ctx-track-title").textContent = track.title || track.filename;
@@ -6331,20 +6543,29 @@ function openTrackContextMenu(track, clientX, clientY) {
 
 document.addEventListener("contextmenu", (e) => {
   const trackEl = e.target.closest("[data-track-path]");
-  if (!trackEl) {
-    closeTrackContextMenu();
+  if (trackEl) {
+    const track = extractTrackFromElement(trackEl);
+    if (!track) return;
+    e.preventDefault();
+    openTrackContextMenu(track, e.clientX, e.clientY);
     return;
   }
-  const track = extractTrackFromElement(trackEl);
-  if (!track) return;
-  e.preventDefault();
-  openTrackContextMenu(track, e.clientX, e.clientY);
+  const albumInfo = extractAlbumFromContextTarget(e.target);
+  if (albumInfo) {
+    e.preventDefault();
+    openAlbumContextMenu(albumInfo, e.clientX, e.clientY);
+    return;
+  }
+  closeTrackContextMenu();
+  closeAlbumContextMenu();
 });
 
 document.addEventListener("click", (e) => {
-  if (!ctxMenuEl || ctxMenuEl.classList.contains("hidden")) return;
-  if (!e.target.closest("#track-context-menu")) {
+  if (ctxMenuEl && !ctxMenuEl.classList.contains("hidden") && !e.target.closest("#track-context-menu")) {
     closeTrackContextMenu();
+  }
+  if (albumCtxMenuEl && !albumCtxMenuEl.classList.contains("hidden") && !e.target.closest("#album-context-menu")) {
+    closeAlbumContextMenu();
   }
 });
 
@@ -6357,6 +6578,15 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (ctxMenuEl && !ctxMenuEl.classList.contains("hidden")) {
       closeTrackContextMenu();
+      return;
+    }
+    if (albumCtxMenuEl && !albumCtxMenuEl.classList.contains("hidden")) {
+      closeAlbumContextMenu();
+      return;
+    }
+    const editAlbModal = document.getElementById("edit-album-modal");
+    if (editAlbModal && !editAlbModal.classList.contains("hidden")) {
+      editAlbModal.classList.add("hidden");
       return;
     }
     if (state.player.queueOpen) {
@@ -6377,8 +6607,311 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-window.addEventListener("scroll", closeTrackContextMenu, true);
-window.addEventListener("resize", closeTrackContextMenu);
+window.addEventListener(
+  "scroll",
+  () => {
+    closeTrackContextMenu();
+    closeAlbumContextMenu();
+  },
+  true
+);
+window.addEventListener("resize", () => {
+  closeTrackContextMenu();
+  closeAlbumContextMenu();
+});
+
+if (albumCtxMenuEl) {
+  albumCtxMenuEl.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-album-ctx-action]");
+    if (!btn || !state.contextAlbum) return;
+    const albInfo = { ...state.contextAlbum };
+    const action = btn.dataset.albumCtxAction;
+    closeAlbumContextMenu();
+
+    if (action === "open") {
+      openAlbumPage(albInfo.artist, albInfo.album);
+    } else if (action === "play" || action === "shuffle") {
+      try {
+        let tree = state.expandedArtists.get(albInfo.artist);
+        if (!tree) {
+          tree = await apiFetch(`/api/catalog/artist/${encodeURIComponent(albInfo.artist)}`);
+          state.expandedArtists.set(albInfo.artist, tree);
+        }
+        const found = (tree.albums || []).find(
+          (a) => a.album.toLowerCase() === albInfo.album.toLowerCase()
+        );
+        if (!found || !found.tracks || !found.tracks.length) {
+          showToast("Nenhuma faixa encontrada neste álbum.", "warn");
+          return;
+        }
+        const queueItems = found.tracks.map((t) => ({
+          path: t.path,
+          title: formatTrackDisplayTitle(t.filename),
+          artist: tree.artist,
+          album: found.album,
+        }));
+        const label = parseAlbumTitleAndYear(found.album).cleanTitle || found.album;
+        playFromQueue(queueItems, 0, label, {
+          forceShuffle: action === "shuffle",
+          forceSequential: action === "play",
+        });
+      } catch (err) {
+        showToast(`Erro ao carregar álbum: ${err.message}`, "error");
+      }
+    } else if (action === "edit") {
+      openEditAlbumModal(albInfo.artist, albInfo.album);
+    }
+  });
+}
+
+// Modal: Editar Nome / Capa do Álbum no Drive
+let _editAlbumCoverDataUrl = "";
+let _editAlbumTarget = null;
+
+function setEditAlbumPreviewSrc(src, statusText = "Capa atual") {
+  const img = document.getElementById("edit-album-cover-img");
+  const statusEl = document.getElementById("edit-album-cover-status");
+  if (statusEl) statusEl.textContent = statusText;
+  if (!img) return;
+  img.classList.remove("loaded", "error");
+  if (!src) {
+    img.src = "";
+    img.classList.add("error");
+    return;
+  }
+  img.onload = () => img.classList.add("loaded");
+  img.onerror = () => img.classList.add("error");
+  img.src = src;
+}
+
+function openEditAlbumModal(artist, album) {
+  _editAlbumTarget = { artist, album };
+  _editAlbumCoverDataUrl = "";
+
+  const isLoose = album.toLowerCase().includes("faixas soltas");
+  const parsed = parseAlbumTitleAndYear(album);
+  const knownYear = getKnownAlbumYear(artist, album, parsed.year);
+
+  document.getElementById("edit-album-orig-label").textContent = `${artist} / ${album}`;
+  document.getElementById("edit-album-name").value = isLoose ? "" : parsed.cleanTitle || album;
+  document.getElementById("edit-album-year").value = knownYear || "";
+  document.getElementById("edit-album-rename-folder").checked = true;
+  document.getElementById("edit-album-cover-url").value = "";
+  document.getElementById("edit-album-auto-cover").checked = false;
+  document.getElementById("edit-album-cover-file").value = "";
+  document.getElementById("btn-edit-album-clear-file").classList.add("hidden");
+  document.getElementById("edit-album-job-panel").classList.add("hidden");
+  document.getElementById("edit-album-job-log").textContent = "";
+  const saveBtn = document.getElementById("btn-save-edit-album");
+  saveBtn.disabled = false;
+  saveBtn.textContent = "Salvar no Drive";
+
+  setEditAlbumPreviewSrc(buildCoverUrl(artist, album), "Capa atual");
+  document.getElementById("edit-album-modal").classList.remove("hidden");
+}
+
+["btn-close-edit-album-modal", "btn-cancel-edit-album"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener("click", () => {
+      document.getElementById("edit-album-modal").classList.add("hidden");
+    });
+  }
+});
+
+(function initEditAlbumModalHandlers() {
+  const pickBtn = document.getElementById("btn-edit-album-pick-file");
+  const fileInput = document.getElementById("edit-album-cover-file");
+  const clearBtn = document.getElementById("btn-edit-album-clear-file");
+  const urlInput = document.getElementById("edit-album-cover-url");
+  const autoCheck = document.getElementById("edit-album-auto-cover");
+  const saveBtn = document.getElementById("btn-save-edit-album");
+
+  if (pickBtn && fileInput) {
+    pickBtn.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        showToast("A imagem deve ter no máximo 5 MB.", "error");
+        fileInput.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        _editAlbumCoverDataUrl = String(reader.result || "");
+        if (urlInput) urlInput.value = "";
+        if (autoCheck) autoCheck.checked = false;
+        if (clearBtn) clearBtn.classList.remove("hidden");
+        setEditAlbumPreviewSrc(_editAlbumCoverDataUrl, `Nova capa (${file.name})`);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      _editAlbumCoverDataUrl = "";
+      if (fileInput) fileInput.value = "";
+      if (urlInput) urlInput.value = "";
+      if (autoCheck) autoCheck.checked = false;
+      clearBtn.classList.add("hidden");
+      if (_editAlbumTarget) {
+        setEditAlbumPreviewSrc(
+          buildCoverUrl(_editAlbumTarget.artist, _editAlbumTarget.album),
+          "Capa atual"
+        );
+      }
+    });
+  }
+
+  if (urlInput) {
+    urlInput.addEventListener("input", () => {
+      const val = urlInput.value.trim();
+      if (val) {
+        _editAlbumCoverDataUrl = "";
+        if (fileInput) fileInput.value = "";
+        if (autoCheck) autoCheck.checked = false;
+        if (clearBtn) clearBtn.classList.remove("hidden");
+        if (/^https?:\/\//i.test(val)) {
+          setEditAlbumPreviewSrc(val, "Nova capa (URL)");
+        }
+      } else if (!_editAlbumCoverDataUrl && _editAlbumTarget) {
+        if (clearBtn) clearBtn.classList.add("hidden");
+        setEditAlbumPreviewSrc(
+          buildCoverUrl(_editAlbumTarget.artist, _editAlbumTarget.album),
+          "Capa atual"
+        );
+      }
+    });
+  }
+
+  if (autoCheck) {
+    autoCheck.addEventListener("change", () => {
+      if (autoCheck.checked) {
+        _editAlbumCoverDataUrl = "";
+        if (fileInput) fileInput.value = "";
+        if (urlInput) urlInput.value = "";
+        if (clearBtn) clearBtn.classList.remove("hidden");
+        const statusEl = document.getElementById("edit-album-cover-status");
+        if (statusEl) statusEl.textContent = "Buscar automática";
+      } else if (!_editAlbumCoverDataUrl && _editAlbumTarget) {
+        if (clearBtn) clearBtn.classList.add("hidden");
+        const statusEl = document.getElementById("edit-album-cover-status");
+        if (statusEl) statusEl.textContent = "Capa atual";
+      }
+    });
+  }
+
+  if (saveBtn) {
+    saveBtn.addEventListener("click", async () => {
+      if (!_editAlbumTarget) return;
+      const { artist, album: oldAlbum } = _editAlbumTarget;
+      const newAlbum = document.getElementById("edit-album-name").value.trim();
+      const year = document.getElementById("edit-album-year").value.trim();
+      const renameFolder = document.getElementById("edit-album-rename-folder").checked;
+      const coverUrl = urlInput ? urlInput.value.trim() : "";
+      const autoFetchCover = autoCheck ? autoCheck.checked : false;
+
+      if (
+        !_editAlbumCoverDataUrl &&
+        !coverUrl &&
+        !autoFetchCover &&
+        !year &&
+        (!newAlbum || newAlbum.toLowerCase() === oldAlbum.toLowerCase())
+      ) {
+        showToast("Altere o nome, o ano ou selecione uma nova capa.", "warn");
+        return;
+      }
+
+      const panel = document.getElementById("edit-album-job-panel");
+      const titleEl = document.getElementById("edit-album-job-title");
+      const logEl = document.getElementById("edit-album-job-log");
+      panel.classList.remove("hidden");
+      titleEl.textContent = "Atualizando arquivos do álbum no Drive...";
+      logEl.textContent = "";
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Salvando...";
+
+      try {
+        const res = await apiFetch("/api/catalog/album/edit", {
+          method: "POST",
+          body: JSON.stringify({
+            artist,
+            old_album: oldAlbum,
+            new_album: newAlbum,
+            year,
+            rename_folder: renameFolder,
+            cover_data_url: _editAlbumCoverDataUrl,
+            cover_url: coverUrl,
+            auto_fetch_cover: autoFetchCover,
+          }),
+        });
+
+        await pollJob(res.job_id, {
+          logEl,
+          onDone: async (job) => {
+            const result = job.result || {};
+            const finalFolder = result.new_folder || oldAlbum;
+            titleEl.textContent = `Concluído (${result.updated_count || 0} faixa(s) atualizada(s))`;
+            showToast(`Álbum "${result.new_album || finalFolder}" atualizado no Drive!`);
+
+            // Cache-busting das capas (antiga e nova) + recarregamento do artista/álbum
+            bumpCoverVersion(artist, oldAlbum);
+            bumpCoverVersion(artist, finalFolder);
+            if (result.new_album) bumpCoverVersion(artist, result.new_album);
+
+            if (result.year) {
+              state.albumYears[`${artist.toLowerCase()}|${finalFolder.toLowerCase()}`] = result.year;
+            }
+
+            // Recarrega detalhes do artista expandido e catálogo
+            state.expandedArtists.delete(artist);
+            await loadCatalog({ silent: true });
+            try {
+              const freshTree = await apiFetch(`/api/catalog/artist/${encodeURIComponent(artist)}`);
+              state.expandedArtists.set(artist, freshTree);
+              renderCatalog();
+            } catch {
+              // ignore
+            }
+
+            // Se a página deste álbum estiver aberta, atualiza para o novo nome/capa
+            if (
+              state.activeAlbum &&
+              state.activeAlbum.artist.toLowerCase() === artist.toLowerCase() &&
+              state.activeAlbum.album.toLowerCase() === oldAlbum.toLowerCase()
+            ) {
+              await openAlbumPage(artist, finalFolder);
+            }
+
+            // Atualiza capa no mini player se uma faixa deste álbum estiver tocando
+            if (
+              state.player.artist &&
+              state.player.artist.toLowerCase() === artist.toLowerCase() &&
+              (state.player.album || "").toLowerCase() === oldAlbum.toLowerCase()
+            ) {
+              state.player.album = finalFolder;
+              updateMiniPlayerSubtitle();
+              updateMiniPlayerCover(artist, finalFolder);
+            }
+          },
+          onError: (job) => {
+            titleEl.textContent = "Falha ao atualizar álbum";
+            showToast(`Erro ao atualizar álbum: ${job.error || "falha desconhecida"}`, "error");
+          },
+        });
+      } catch (err) {
+        titleEl.textContent = "Erro";
+        logEl.textContent = err.message;
+        showToast(`Erro: ${err.message}`, "error");
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Salvar no Drive";
+      }
+    });
+  }
+})();
 
 ctxMenuEl.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-ctx-action]");
@@ -7074,37 +7607,90 @@ function renderSmartPlaylistPreview() {
   }
 
   if (!tracks.length) {
-    listEl.innerHTML = `<p class="muted" style="padding:14px;text-align:center;">Nenhuma faixa encontrada para esta descrição. Tente outros termos ou use "+ Adicionar música".</p>`;
-    return;
-  }
-
-  const isPlayingNow = !mpAudio.paused && !mpAudio.ended;
-  listEl.innerHTML = tracks
-    .map((t, idx) => {
-      const isCurrent = state.player.path === t.path;
-      const showPause = isCurrent && isPlayingNow;
-      return `
-        <div
-          class="smart-pl-row ${isCurrent ? "playing" : ""}"
-          data-smart-idx="${idx}"
-          data-track-path="${escapeHtml(t.path)}"
-          data-track-title="${escapeHtml(t.title)}"
-          data-track-artist="${escapeHtml(t.artist || "")}"
-          data-track-album="${escapeHtml(t.album || "")}"
-        >
-          <div class="smart-pl-row-left">
-            <button type="button" class="btn-play-track ${showPause ? "is-playing" : ""}" data-smart-play="${idx}" title="Tocar">${showPause ? "❚❚" : "▶"}</button>
-            ${renderCoverHtml({ artist: t.artist || "", album: t.album || "", sizeClass: "cover-xs" })}
-            <div class="pl-track-text">
-              <div class="pl-track-title" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</div>
-              <div class="pl-track-artist">${renderArtistLinkHtml(t.artist)}${t.album ? ` · ${renderAlbumLinkHtml(t.artist, t.album)}` : ""}</div>
+    listEl.innerHTML = `<p class="muted" style="padding:14px;text-align:center;">Nenhuma faixa encontrada no seu Drive para esta descrição. Veja as sugestões externas abaixo ou use "+ Adicionar música".</p>`;
+  } else {
+    const isPlayingNow = !mpAudio.paused && !mpAudio.ended;
+    listEl.innerHTML = tracks
+      .map((t, idx) => {
+        const isCurrent = state.player.path === t.path;
+        const showPause = isCurrent && isPlayingNow;
+        const matchBadge =
+          t.matched_by === "deezer" || t.matched_by === "itunes"
+            ? `<span class="badge badge-accent" title="Encontrada na API externa e já disponível no seu Drive">✓ No Drive · ${escapeHtml(t.matched_by === "itunes" ? "iTunes" : "Deezer")}</span>`
+            : t.matched_by === "downloaded"
+            ? `<span class="badge badge-accent">✓ Baixada no Drive</span>`
+            : `<span class="badge badge-accent">✓ No Drive</span>`;
+        return `
+          <div
+            class="smart-pl-row ${isCurrent ? "playing" : ""}"
+            data-smart-idx="${idx}"
+            data-track-path="${escapeHtml(t.path)}"
+            data-track-title="${escapeHtml(t.title)}"
+            data-track-artist="${escapeHtml(t.artist || "")}"
+            data-track-album="${escapeHtml(t.album || "")}"
+          >
+            <div class="smart-pl-row-left">
+              <button type="button" class="btn-play-track ${showPause ? "is-playing" : ""}" data-smart-play="${idx}" title="Tocar">${showPause ? "❚❚" : "▶"}</button>
+              ${renderCoverHtml({ artist: t.artist || "", album: t.album || "", sizeClass: "cover-xs" })}
+              <div class="pl-track-text">
+                <div class="pl-track-title" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</div>
+                <div class="pl-track-artist">${renderArtistLinkHtml(t.artist)}${t.album ? ` · ${renderAlbumLinkHtml(t.artist, t.album)}` : ""}</div>
+              </div>
+            </div>
+            <div class="smart-pl-row-right">
+              ${matchBadge}
+              <button type="button" class="queue-remove-btn" data-smart-remove="${idx}" title="Remover da lista">&times;</button>
             </div>
           </div>
-          <button type="button" class="queue-remove-btn" data-smart-remove="${idx}" title="Remover da lista">&times;</button>
-        </div>
-      `;
-    })
-    .join("");
+        `;
+      })
+      .join("");
+  }
+
+  // Sugestoes externas fora do Drive (Deezer / iTunes) com botao "Baixar e adicionar a playlist"
+  const extWrap = document.getElementById("smart-pl-external-wrap");
+  const extTitle = document.getElementById("smart-pl-external-title");
+  const extCount = document.getElementById("smart-pl-external-count");
+  const extList = document.getElementById("smart-pl-external-list");
+  const extItems = sp.externalSuggestions || [];
+
+  if (extWrap && extList) {
+    if (!extItems.length) {
+      extWrap.classList.add("hidden");
+      extList.innerHTML = "";
+    } else {
+      extWrap.classList.remove("hidden");
+      const srcName = sp.externalSource || "Deezer";
+      if (extTitle) extTitle.textContent = `Sugestões fora do Drive (${srcName})`;
+      if (extCount) extCount.textContent = `${extItems.length} faixa(s)`;
+      extList.innerHTML = extItems
+        .map((item, idx) => {
+          const thumbHtml = item.cover_url
+            ? `<img class="smart-pl-ext-thumb" src="${escapeHtml(item.cover_url)}" alt="" loading="lazy" />`
+            : renderCoverHtml({ artist: item.artist, album: item.album, sizeClass: "cover-xs" });
+          const subLine = [item.artist, item.album].filter(Boolean).join(" · ");
+          const isBusy = Boolean(item._downloading);
+          return `
+            <div class="smart-pl-ext-row" data-smart-ext-idx="${idx}">
+              <div class="smart-pl-ext-left">
+                ${thumbHtml}
+                <div class="pl-track-text">
+                  <div class="pl-track-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                  <div class="pl-track-artist" title="${escapeHtml(subLine)}">${escapeHtml(subLine)}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary btn-xs"
+                data-smart-download-idx="${idx}"
+                ${isBusy ? "disabled" : ""}
+              >${isBusy ? "Baixando..." : "⬇ Baixar e adicionar à playlist"}</button>
+            </div>
+          `;
+        })
+        .join("");
+    }
+  }
 }
 
 async function runSmartPlaylistSearch(queryText) {
@@ -7119,13 +7705,17 @@ async function runSmartPlaylistSearch(queryText) {
   try {
     const res = await apiFetch("/api/playlists/smart-preview", {
       method: "POST",
-      body: JSON.stringify({ query: q, limit: 180 }),
+      body: JSON.stringify({ query: q, limit: 180, use_external: true }),
     });
     state.smartPlaylist = {
       query: res.query || q,
       suggestedName: res.suggested_name || q,
       filters: res.filters || {},
       note: res.note || "",
+      externalSource: res.external_source || "",
+      externalPlaylists: res.external_playlists || [],
+      deezerMatchedCount: res.deezer_matched_count || 0,
+      externalSuggestions: res.external_suggestions || [],
       total: res.total || 0,
       tracks: res.tracks || [],
     };
@@ -7138,6 +7728,61 @@ async function runSmartPlaylistSearch(queryText) {
     btn.textContent = "Gerar Prévia";
   }
 }
+
+document.getElementById("smart-pl-external-list")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-smart-download-idx]");
+  if (!btn || btn.disabled) return;
+  const idx = parseInt(btn.dataset.smartDownloadIdx, 10);
+  const extItems = state.smartPlaylist.externalSuggestions || [];
+  const item = extItems[idx];
+  if (!item || item._downloading) return;
+
+  item._downloading = true;
+  renderSmartPlaylistPreview();
+  showToast(`Baixando "${item.title}" (${item.artist}) para o Drive...`);
+
+  try {
+    const { job_id } = await apiFetch("/api/playlists/smart-download-track", {
+      method: "POST",
+      body: JSON.stringify({
+        artist: item.artist,
+        title: item.title,
+        album: item.album || "",
+        query: item.query || `${item.artist} - ${item.title}`,
+      }),
+    });
+
+    pollJob(job_id, {
+      onDone: async (res) => {
+        const addedTrack = res && res.track;
+        state.smartPlaylist.externalSuggestions = (state.smartPlaylist.externalSuggestions || []).filter(
+          (x) => x !== item
+        );
+        if (addedTrack && addedTrack.path) {
+          const exists = (state.smartPlaylist.tracks || []).some(
+            (t) => (t.path || "").toLowerCase() === addedTrack.path.toLowerCase()
+          );
+          if (!exists) {
+            state.smartPlaylist.tracks.unshift(addedTrack);
+            state.smartPlaylist.total = Math.max(state.smartPlaylist.total || 0, state.smartPlaylist.tracks.length);
+          }
+        }
+        renderSmartPlaylistPreview();
+        loadCatalog();
+        showToast(`"${item.title}" baixada no Drive e adicionada à playlist!`);
+      },
+      onError: (errMsg) => {
+        item._downloading = false;
+        renderSmartPlaylistPreview();
+        showToast(`Falha ao baixar "${item.title}": ${errMsg}`, "error");
+      },
+    });
+  } catch (err) {
+    item._downloading = false;
+    renderSmartPlaylistPreview();
+    showToast(`Erro ao iniciar download: ${err.message}`, "error");
+  }
+});
 
 document.getElementById("btn-smart-pl-search").addEventListener("click", () => {
   runSmartPlaylistSearch(document.getElementById("smart-pl-query").value);

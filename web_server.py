@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 import json
 import os
@@ -5,6 +6,7 @@ import random
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import threading
 import time
@@ -87,6 +89,7 @@ from core.maintenance import (
 from core.track_ops import (
     delete_track_from_drive,
     inspect_track_metadata,
+    update_album_on_drive,
     update_track_metadata_on_drive,
 )
 from core.playlists import (
@@ -139,6 +142,8 @@ RANGE_HEADER_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
 _DRIVE_CACHE_TTL = 86400.0  # 24 horas persistido em disco + memoria (invalidado ao atualizar Drive ou editar playlists)
 _STREAM_SIZE_CACHE: dict[str, tuple[float, int]] = {}
 _STREAM_SIZE_LOCK = threading.Lock()
+_STREAM_DURATION_CACHE: dict[str, float] = {}
+_STREAM_DURATION_LOCK = threading.Lock()
 _PLAYLIST_LIST_CACHE: dict[str, tuple[float, list[str]]] = {}
 _PLAYLIST_CONTENT_CACHE: dict[str, tuple[float, str]] = {}
 _PLAYLIST_CACHE_LOCK = threading.Lock()
@@ -456,6 +461,7 @@ def _default_ui_state() -> dict:
         "catalog_view": None,
         "artist_albums_view": None,
         "nowplaying_open": None,
+        "sidebar_collapsed": None,
         "recent_tracks": None,
         "track_durations": None,
         "audio_cache_max_mb": None,
@@ -544,6 +550,8 @@ def load_ui_state_store(state_path: Path = UI_STATE_FILE) -> dict:
             base["artist_albums_view"] = raw["artist_albums_view"]
         if isinstance(raw.get("nowplaying_open"), bool):
             base["nowplaying_open"] = raw["nowplaying_open"]
+        if isinstance(raw.get("sidebar_collapsed"), bool):
+            base["sidebar_collapsed"] = raw["sidebar_collapsed"]
         if isinstance(raw.get("recent_tracks"), list):
             base["recent_tracks"] = _sanitize_recent_tracks(raw["recent_tracks"])
         if isinstance(raw.get("track_durations"), dict):
@@ -577,6 +585,8 @@ def save_ui_state_store(patch: dict, state_path: Path = UI_STATE_FILE) -> dict:
         current["artist_albums_view"] = patch["artist_albums_view"]
     if isinstance(patch.get("nowplaying_open"), bool):
         current["nowplaying_open"] = patch["nowplaying_open"]
+    if isinstance(patch.get("sidebar_collapsed"), bool):
+        current["sidebar_collapsed"] = patch["sidebar_collapsed"]
     if "recent_tracks" in patch and isinstance(patch["recent_tracks"], list):
         current["recent_tracks"] = _sanitize_recent_tracks(patch["recent_tracks"])
     if "track_durations" in patch and isinstance(patch["track_durations"], dict):
@@ -961,6 +971,80 @@ def _iter_rclone_stream(
         _close_stream_process(proc)
 
 
+def _estimate_duration_from_head_bytes(data: bytes, ext: str) -> float | None:
+    """Extrai duracao exata em segundos a partir dos primeiros bytes (M4A mvhd, FLAC STREAMINFO, WAV)."""
+    if not data or len(data) < 32:
+        return None
+    ext_low = (ext or "").lower()
+    try:
+        if ext_low in {".m4a", ".mp4", ".alac"}:
+            idx = data.find(b"mvhd")
+            if idx >= 4 and idx + 24 <= len(data):
+                version = data[idx + 4]
+                if version == 0 and idx + 24 <= len(data):
+                    timescale, duration = struct.unpack(">II", data[idx + 16 : idx + 24])
+                elif version == 1 and idx + 36 <= len(data):
+                    timescale = struct.unpack(">I", data[idx + 24 : idx + 28])[0]
+                    duration = struct.unpack(">Q", data[idx + 28 : idx + 36])[0]
+                else:
+                    timescale, duration = 0, 0
+                if timescale > 0 and duration > 0:
+                    secs = float(duration) / float(timescale)
+                    if 0.5 <= secs <= 86400.0:
+                        return round(secs, 3)
+        elif ext_low == ".flac":
+            if data[:4] == b"fLaC" and len(data) >= 42:
+                block_type = data[4] & 0x7F
+                block_len = int.from_bytes(data[5:8], "big")
+                if block_type == 0 and block_len >= 34:
+                    # STREAMINFO: bytes 8..42; offset +10..+18 (file 18..26) contem sample_rate(20b)+ch(3b)+bps(5b)+samples(36b)
+                    packed = int.from_bytes(data[18:26], "big")
+                    sample_rate = (packed >> 44) & 0xFFFFF
+                    total_samples = packed & 0xFFFFFFFFF
+                    if sample_rate > 0 and total_samples > 0:
+                        secs = float(total_samples) / float(sample_rate)
+                        if 0.5 <= secs <= 86400.0:
+                            return round(secs, 3)
+        elif ext_low == ".wav":
+            if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+                pos = 12
+                byte_rate = 0
+                data_size = 0
+                while pos + 8 <= len(data):
+                    cid = data[pos : pos + 4]
+                    csz = struct.unpack("<I", data[pos + 4 : pos + 8])[0]
+                    if cid == b"fmt " and pos + 8 + 12 <= len(data):
+                        byte_rate = struct.unpack("<I", data[pos + 16 : pos + 20])[0]
+                    elif cid == b"data":
+                        data_size = csz
+                        break
+                    pos += 8 + csz + (csz & 1)
+                if byte_rate > 0 and data_size > 0:
+                    secs = float(data_size) / float(byte_rate)
+                    if 0.5 <= secs <= 86400.0:
+                        return round(secs, 3)
+    except Exception:
+        return None
+    return None
+
+
+def _read_audio_duration_mutagen(local_path: Path) -> float | None:
+    """Le duracao exata de um arquivo local em cache_audio/ usando mutagen."""
+    if not local_path or not local_path.is_file():
+        return None
+    try:
+        from mutagen import File as MutagenFile
+
+        audio = MutagenFile(local_path)
+        if audio is not None and getattr(audio, "info", None) is not None:
+            length = float(getattr(audio.info, "length", 0) or 0)
+            if 0.5 <= length <= 86400.0:
+                return round(length, 3)
+    except Exception:
+        return None
+    return None
+
+
 def _parse_http_range(range_header: str, total_size: int) -> tuple[int, int]:
     """Interpreta cabecalho HTTP Range 'bytes=start-end' e valida contra total_size."""
     match = RANGE_HEADER_RE.match((range_header or "").strip())
@@ -1128,9 +1212,28 @@ class TrackDeleteRequest(BaseModel):
     rel_path: str
 
 
+class EditAlbumRequest(BaseModel):
+    artist: str = Field(..., min_length=1)
+    old_album: str = Field(..., min_length=1)
+    new_album: str = ""
+    year: str = ""
+    rename_folder: bool = True
+    cover_data_url: str = ""
+    cover_url: str = ""
+    auto_fetch_cover: bool = False
+
+
 class SmartPlaylistPreviewRequest(BaseModel):
     query: str
     limit: int = Field(default=150, ge=1, le=500)
+    use_external: bool = True
+
+
+class SmartPlaylistDownloadTrackRequest(BaseModel):
+    artist: str = Field(..., min_length=1)
+    title: str = Field(..., min_length=1)
+    album: str = ""
+    query: str = ""
 
 
 class SmartPlaylistSaveRequest(BaseModel):
@@ -1183,6 +1286,7 @@ class UiStateUpdateRequest(BaseModel):
     catalog_view: str | None = None
     artist_albums_view: str | None = None
     nowplaying_open: bool | None = None
+    sidebar_collapsed: bool | None = None
     recent_tracks: list[dict] | None = None
     track_durations: dict[str, float] | None = None
 
@@ -1751,6 +1855,72 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         job_id = job_manager.start_job("edit_track_metadata", _task)
         return {"job_id": job_id}
 
+    @app.post("/api/catalog/album/edit")
+    def api_edit_album_on_drive(req: EditAlbumRequest):
+        cover_bytes: bytes | None = None
+        cover_mime = ""
+        raw_data_url = str(req.cover_data_url or "").strip()
+        if raw_data_url:
+            m_data = re.match(r"^data:(image/[a-z0-9.+-]+);base64,(.+)$", raw_data_url, re.IGNORECASE | re.DOTALL)
+            if not m_data:
+                raise HTTPException(status_code=400, detail="Imagem enviada invalida (formato data URL esperado).")
+            cover_mime = m_data.group(1).lower()
+            try:
+                cover_bytes = base64.b64decode(m_data.group(2), validate=True)
+            except Exception:
+                raise HTTPException(status_code=400, detail="Base64 da imagem enviada esta corrompido.")
+            if len(cover_bytes) > 5 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail="A imagem da capa excede o limite de 5 MB.")
+
+        config = load_config()
+        remote = load_remote(config)
+
+        def _task(log_cb):
+            res = update_album_on_drive(
+                artist=req.artist,
+                old_album=req.old_album,
+                remote=remote,
+                config=config,
+                new_album=req.new_album,
+                year=req.year,
+                rename_folder=req.rename_folder,
+                cover_bytes=cover_bytes,
+                cover_mime=cover_mime,
+                cover_url=req.cover_url,
+                auto_fetch_cover=req.auto_fetch_cover,
+                audio_cache_dir=AUDIO_CACHE_DIR,
+                catalog_cache_path=CATALOG_CACHE_FILE,
+                covers_cache_dir=COVERS_CACHE_DIR,
+                album_years_cache_path=ALBUM_YEARS_CACHE_FILE,
+                log_cb=log_cb,
+            )
+            for item in res.get("updated_tracks") or []:
+                old_p = item["old_path"]
+                new_p = item["new_path"]
+                with _STREAM_SIZE_LOCK:
+                    _STREAM_SIZE_CACHE.pop(f"{remote}/{old_p}", None)
+                    _STREAM_SIZE_CACHE.pop(f"{remote}/{new_p}", None)
+                with _STREAM_DURATION_LOCK:
+                    _STREAM_DURATION_CACHE.pop(old_p.casefold(), None)
+                    _STREAM_DURATION_CACHE.pop(new_p.casefold(), None)
+                if item.get("moved"):
+                    _update_favorites_on_track_change(
+                        old_p,
+                        {
+                            "path": new_p,
+                            "m3u_line": to_musicolet_rel_path(new_p),
+                            "title": item["title"],
+                            "artist": item["artist"],
+                            "album": item["album"],
+                            "filename": Path(new_p).name,
+                        },
+                        fav_path=FAVORITES_FILE,
+                    )
+            return res
+
+        job_id = job_manager.start_job("edit_album", _task)
+        return {"job_id": job_id}
+
     @app.post("/api/catalog/track/delete")
     def api_delete_track(req: TrackDeleteRequest):
         config = load_config()
@@ -2160,6 +2330,14 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             except Exception:
                 raise HTTPException(status_code=502, detail=err.message)
 
+        # Extrai duracao instantanea do cabecalho (mvhd/STREAMINFO/WAV) quando stream inicia do byte 0
+        if start == 0 and first_chunk:
+            head_dur = _estimate_duration_from_head_bytes(first_chunk, Path(clean_rel).suffix.lower())
+            if head_dur is not None:
+                with _STREAM_DURATION_LOCK:
+                    _STREAM_DURATION_CACHE[clean_rel.casefold()] = head_dur
+                headers["X-Audio-Duration"] = f"{head_dur:.3f}"
+
         # Prepara caminho temporario para salvar no cache_audio/ em paralelo se vier do inicio ao fim
         cache_dir = AUDIO_CACHE_DIR
         final_cache_path: Path | None = None
@@ -2249,6 +2427,10 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                             touch_cache_file(final_cache_path)
                             with _STREAM_SIZE_LOCK:
                                 _STREAM_SIZE_CACHE[f"{remote}/{clean_rel}"] = (time.time(), bytes_sent)
+                            cached_dur = _read_audio_duration_mutagen(final_cache_path)
+                            if cached_dur is not None:
+                                with _STREAM_DURATION_LOCK:
+                                    _STREAM_DURATION_CACHE[clean_rel.casefold()] = cached_dur
                             _persist_drive_disk_cache()
                             threading.Thread(
                                 target=enforce_lru_limit,
@@ -2322,6 +2504,24 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             range_header=range_header,
             client_host=client_host,
         )
+
+    @app.get("/api/stream/duration")
+    def api_stream_track_duration(path: str = Query(..., min_length=1)):
+        clean_rel, _ = _validate_stream_rel_path(path)
+        key = clean_rel.casefold()
+        with _STREAM_DURATION_LOCK:
+            cached_dur = _STREAM_DURATION_CACHE.get(key)
+        cached_file = get_cached_audio_path(clean_rel, cache_dir=AUDIO_CACHE_DIR, touch=False)
+        if cached_dur is None and cached_file is not None:
+            cached_dur = _read_audio_duration_mutagen(cached_file)
+            if cached_dur is not None:
+                with _STREAM_DURATION_LOCK:
+                    _STREAM_DURATION_CACHE[key] = cached_dur
+        return {
+            "path": clean_rel,
+            "duration": cached_dur,
+            "cached": cached_file is not None,
+        }
 
     # --- Genres & Playlists ---
 
@@ -2961,7 +3161,70 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
         if not cache:
             raise HTTPException(status_code=400, detail="Catálogo local ainda não sincronizado. Atualize na aba Catálogo & Drive.")
         genre_cache = gl.load_genre_cache(gl.GENRE_CACHE_FILE)
-        return build_smart_playlist_preview(q, cache, genre_cache, limit=req.limit)
+        return build_smart_playlist_preview(
+            q,
+            cache,
+            genre_cache,
+            limit=req.limit,
+            use_external=bool(req.use_external),
+        )
+
+    @app.post("/api/playlists/smart-download-track")
+    def api_smart_playlist_download_track(req: SmartPlaylistDownloadTrackRequest):
+        clean_artist = req.artist.strip()
+        clean_title = req.title.strip()
+        search_q = (req.query or f"{clean_artist} - {clean_title}").strip()
+        if not search_q:
+            raise HTTPException(status_code=400, detail="Informe artista e titulo da faixa para baixar.")
+        config = load_config()
+
+        def _task(log_cb):
+            res = download_and_upload(
+                query=search_q,
+                config=config,
+                mode="track",
+                engine="yt-dlp",
+                log_cb=log_cb,
+            )
+            files = [normalize_rel_track_path(p) for p in (res.get("files") or []) if p]
+            if not files:
+                raise RuntimeError("Nenhuma faixa foi enviada ao Google Drive.")
+
+            # Atualiza catalogo local imediatamente para tocar e entrar na playlist sem re-escanear tudo
+            cache = load_catalog_cache(CATALOG_CACHE_FILE)
+            if cache is not None:
+                tmap = cache.setdefault("tracks_by_artist", {})
+                counts = cache.setdefault("counts", {})
+                artists_list = list(cache.get("artists") or [])
+                for rel in files:
+                    art_name = rel.split("/", 1)[0].strip() if "/" in rel else clean_artist
+                    if not art_name:
+                        continue
+                    bucket = list(tmap.get(art_name) or [])
+                    if rel not in bucket:
+                        bucket.append(rel)
+                        bucket.sort(key=lambda s: s.casefold())
+                        tmap[art_name] = bucket
+                        counts[art_name] = len(bucket)
+                    if art_name not in artists_list:
+                        artists_list.append(art_name)
+                artists_list.sort(key=sort_key_alpha)
+                cache["artists"] = artists_list
+                cache["total_artists"] = len(artists_list)
+                cache["total_tracks"] = sum(len(v) for v in tmap.values())
+                save_catalog_cache(cache, CATALOG_CACHE_FILE)
+
+            first_track = parse_playlist_track_item(files[0])
+            first_track["in_drive"] = True
+            first_track["matched_by"] = "downloaded"
+            return {
+                "ok": True,
+                "files": files,
+                "track": first_track,
+            }
+
+        job_id = job_manager.start_job("smart_download_track", _task)
+        return {"job_id": job_id}
 
     @app.post("/api/playlists/smart-save")
     def api_smart_playlist_save(req: SmartPlaylistSaveRequest):

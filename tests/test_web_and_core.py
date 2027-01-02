@@ -1432,7 +1432,7 @@ class TestFastAPIBackend(unittest.TestCase):
         js = (ws.WEB_DIR / "app.js").read_text(encoding="utf-8")
 
         # Home como aba padrao e primeira opcao do menu lateral
-        self.assertIn('<button class="nav-item active" data-tab="home">', html)
+        self.assertIn('<button class="nav-item active" data-tab="home"', html)
         self.assertIn('<section class="tab-panel active" id="tab-home">', html)
         self.assertIn('id="home-playlists-grid"', html)
         self.assertIn('id="home-recent-grid"', html)
@@ -1633,16 +1633,87 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertEqual(pmpb["origin_mode"], "nacional")
         self.assertIn("Calmo", pmpb["moods"])
 
-        # Preview via endpoint no catalogo de teste
-        api_smart_prev = _find_route_endpoint(self.app, "/api/playlists/smart-preview", "POST")
-        prev_punk90 = api_smart_prev(ws.SmartPlaylistPreviewRequest(query="punk anos 90"))
-        self.assertEqual(prev_punk90["total"], 2)
-        artists_found = {t["artist"] for t in prev_punk90["tracks"]}
-        self.assertEqual(artists_found, {"Blink-182", "Charlie Brown Jr."})
+        # Preview via endpoint no catalogo de teste (com busca externa mockada + fallback local)
+        import core.playlists as pl_mod
 
-        prev_br = api_smart_prev(ws.SmartPlaylistPreviewRequest(query="punk nacional anos 90"))
-        self.assertEqual(prev_br["total"], 1)
-        self.assertEqual(prev_br["tracks"][0]["artist"], "Charlie Brown Jr.")
+        api_smart_prev = _find_route_endpoint(self.app, "/api/playlists/smart-preview", "POST")
+        with mock.patch.object(
+            pl_mod,
+            "lookup_external_smart_tracks",
+            return_value={
+                "source": "Deezer",
+                "playlists": ["Punk 90s Classics"],
+                "items": [
+                    {
+                        "title": "Dumpweed",
+                        "artist": "Blink-182",
+                        "album": "Enema of the State",
+                        "cover_url": "https://cdn.deezer.com/enema.jpg",
+                        "duration": 144,
+                        "source": "Deezer",
+                        "query": "Blink-182 - Dumpweed",
+                    },
+                    {
+                        "title": "Basket Case",
+                        "artist": "Green Day",
+                        "album": "Dookie",
+                        "cover_url": "https://cdn.deezer.com/dookie.jpg",
+                        "duration": 182,
+                        "source": "Deezer",
+                        "query": "Green Day - Basket Case",
+                    },
+                ],
+            },
+        ):
+            prev_punk90 = api_smart_prev(ws.SmartPlaylistPreviewRequest(query="punk anos 90"))
+            self.assertEqual(prev_punk90["total"], 2)
+            self.assertEqual(prev_punk90["external_source"], "Deezer")
+            self.assertEqual(prev_punk90["deezer_matched_count"], 1)
+            self.assertEqual(prev_punk90["tracks"][0]["artist"], "Blink-182")
+            self.assertTrue(prev_punk90["tracks"][0]["in_drive"])
+            self.assertEqual(prev_punk90["tracks"][0]["matched_by"], "deezer")
+            self.assertEqual(len(prev_punk90["external_suggestions"]), 1)
+            self.assertEqual(prev_punk90["external_suggestions"][0]["title"], "Basket Case")
+            artists_found = {t["artist"] for t in prev_punk90["tracks"]}
+            self.assertEqual(artists_found, {"Blink-182", "Charlie Brown Jr."})
+
+        # Fallback puramente local quando API externa falha/vazio
+        with mock.patch.object(pl_mod, "lookup_external_smart_tracks", return_value={"source": "", "playlists": [], "items": []}):
+            prev_br = api_smart_prev(ws.SmartPlaylistPreviewRequest(query="punk nacional anos 90"))
+            self.assertEqual(prev_br["total"], 1)
+            self.assertEqual(prev_br["tracks"][0]["artist"], "Charlie Brown Jr.")
+
+        # Endpoint /api/playlists/smart-download-track baixa e atualiza catalogo local
+        api_smart_dl = _find_route_endpoint(self.app, "/api/playlists/smart-download-track", "POST")
+        api_job = _find_route_endpoint(self.app, "/api/jobs/{job_id}", "GET")
+        with mock.patch.object(
+            ws,
+            "download_and_upload",
+            return_value={
+                "ok": True,
+                "files": ["Green Day/1994 - Dookie/07 - Basket Case.m4a"],
+                "artists": ["Green Day"],
+                "count": 1,
+                "remote": "gdrive:Músicas",
+            },
+        ):
+            job_resp = api_smart_dl(
+                ws.SmartPlaylistDownloadTrackRequest(artist="Green Day", title="Basket Case", album="Dookie")
+            )
+            snap = None
+            for _ in range(40):
+                snap = api_job(job_resp["job_id"], after=0)
+                if snap["status"] != "running":
+                    break
+                time.sleep(0.02)
+            self.assertEqual(snap["status"], "done")
+            self.assertEqual(snap["result"]["track"]["artist"], "Green Day")
+            self.assertTrue(snap["result"]["track"]["in_drive"])
+            # Verifica que entrou no catalogo local
+            from core.catalog import load_catalog_cache
+
+            updated_cat = load_catalog_cache(self.catalog_cache)
+            self.assertIn("Green Day", updated_cat["artists"])
 
         # Salvar playlist inteligente gera .m3u8 e atualiza playlists_cache.json
         uploaded = {}
@@ -2194,6 +2265,171 @@ class TestFastAPIBackend(unittest.TestCase):
         self.assertIn('id="storage-limit-slider"', html)
         self.assertIn('id="storage-segmented-bar"', html)
         self.assertIn("loadStorageSummary", app_js)
+
+        # Novas melhorias: Criacao Inteligente externa, Tocar/Aleatorio no Artista e Mini Player 3 colunas
+        styles_css = (ws.WEB_DIR / "styles.css").read_text(encoding="utf-8")
+        self.assertIn('id="smart-pl-external-wrap"', html)
+        self.assertIn('class="mp-progress-row"', html)
+        self.assertIn("grid-template-columns: 1fr minmax(320px, 560px) 1fr;", styles_css)
+        self.assertIn("data-artist-play-all", app_js)
+        self.assertIn("data-artist-shuffle-all", app_js)
+        self.assertIn("/api/playlists/smart-download-track", app_js)
+
+    def test_stream_head_duration_parser_and_endpoint(self):
+        import struct
+
+        # 1. MP4 mvhd version 0: timescale=1000, duration=195500 -> 195.5s
+        mvhd_v0 = b"\x00\x00\x00\x20mvhd" + b"\x00\x00\x00\x00" + b"\x00" * 8 + struct.pack(">II", 1000, 195500) + b"\x00" * 16
+        self.assertAlmostEqual(ws._estimate_duration_from_head_bytes(mvhd_v0, ".m4a"), 195.5, places=2)
+
+        # 2. FLAC STREAMINFO: sample_rate=44100, total_samples=44100*210 -> 210.0s
+        packed = (44100 << 44) | (1 << 41) | (15 << 36) | (44100 * 210)
+        flac_hdr = b"fLaC" + bytes([0x80, 0x00, 0x00, 34]) + b"\x00" * 10 + packed.to_bytes(8, "big") + b"\x00" * 16
+        self.assertAlmostEqual(ws._estimate_duration_from_head_bytes(flac_hdr, ".flac"), 210.0, places=2)
+
+        # 3. Endpoint /api/stream/duration retorna duracao em cache de memoria
+        rel = "Blink-182/1999 - Enema/01 - Dumpweed.m4a"
+        with ws._STREAM_DURATION_LOCK:
+            ws._STREAM_DURATION_CACHE[rel.casefold()] = 144.25
+        api_dur = _find_route_endpoint(self.app, "/api/stream/duration", "GET")
+        res = api_dur(path=rel)
+        self.assertAlmostEqual(res["duration"], 144.25, places=2)
+
+    def test_sidebar_collapse_persistence_and_ui_assets(self):
+        api_ui_get = _find_route_endpoint(self.app, "/api/ui-state", "GET")
+        api_ui_post = _find_route_endpoint(self.app, "/api/ui-state", "POST")
+
+        post_res = api_ui_post(ws.UiStateUpdateRequest(sidebar_collapsed=True))
+        self.assertTrue(post_res["state"]["sidebar_collapsed"])
+        get_res = api_ui_get()
+        self.assertTrue(get_res["state"]["sidebar_collapsed"])
+
+        html = (ws.WEB_DIR / "index.html").read_text(encoding="utf-8")
+        css = (ws.WEB_DIR / "styles.css").read_text(encoding="utf-8")
+        js = (ws.WEB_DIR / "app.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="btn-sidebar-toggle"', html)
+        self.assertIn('id="album-context-menu"', html)
+        self.assertIn('id="edit-album-modal"', html)
+        self.assertIn(".sidebar.collapsed", css)
+        self.assertIn("--seek-pct", css)
+        self.assertNotIn("backdrop-filter", css)
+        self.assertNotIn("filter: blur(", css)
+        self.assertIn("applySidebarCollapsed", js)
+        self.assertIn("openAlbumContextMenu", js)
+        self.assertIn("openEditAlbumModal", js)
+        self.assertIn("/api/catalog/album/edit", js)
+        self.assertIn("/api/stream/duration?path=", js)
+
+    def test_edit_album_on_drive_name_cover_and_raw_files(self):
+        import base64
+        import shutil
+        from mutagen.id3 import ID3, TALB, TIT2, TPE1
+
+        # Cria um MP3 minimo valido com ID3 no catalogo de teste
+        src_mp3 = self.tmp_path / "source_track.mp3"
+        # Header MPEG frame valido + ID3v2
+        src_mp3.write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 417)
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text=["Smells Like Teen Spirit"]))
+        tags.add(TPE1(encoding=3, text=["Nirvana"]))
+        tags.add(TALB(encoding=3, text=["Old Album"]))
+        tags.save(src_mp3, v2_version=3)
+
+        old_rel = "Nirvana/Old Album/01 - Smells Like Teen Spirit.mp3"
+        cache = ws.load_catalog_cache(self.catalog_cache)
+        cache["artists"] = sorted(set(cache["artists"] + ["Nirvana"]))
+        cache["tracks_by_artist"]["Nirvana"] = [old_rel]
+        cache["counts"]["Nirvana"] = 1
+        ws.save_catalog_cache(cache, self.catalog_cache)
+
+        # Tambem adiciona nas favoritas para verificar atualizacao do caminho
+        ws.save_favorites_store([{"path": old_rel, "title": "Smells Like Teen Spirit", "artist": "Nirvana", "album": "Old Album"}], self.favorites_file)
+
+        uploaded_bytes = {}
+        deleted_remotes = []
+        rmdirs_remotes = []
+
+        def _fake_stream_subproc(cmd, env=None, log_cb=None, captured_out=None):
+            # cmd: ["rclone", "copyto", src, dst]
+            src_arg, dst_arg = cmd[2], cmd[3]
+            if src_arg.startswith("gdrive:"):
+                shutil.copy2(src_mp3, Path(dst_arg))
+            else:
+                uploaded_bytes[dst_arg] = Path(src_arg).read_bytes()
+            return 0
+
+        def _fake_run(cmd, **kwargs):
+            if cmd[1] == "deletefile":
+                deleted_remotes.append(cmd[2])
+            elif cmd[1] == "rmdirs":
+                rmdirs_remotes.append(cmd[2])
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 32
+        data_url = "data:image/png;base64," + base64.b64encode(fake_png).decode("ascii")
+
+        import core.track_ops as track_ops_mod
+
+        api_edit_album = _find_route_endpoint(self.app, "/api/catalog/album/edit", "POST")
+        api_job = _find_route_endpoint(self.app, "/api/jobs/{job_id}", "GET")
+
+        with (
+            mock.patch.object(track_ops_mod, "run_streaming_subprocess", side_effect=_fake_stream_subproc),
+            mock.patch.object(track_ops_mod.subprocess, "run", side_effect=_fake_run),
+            mock.patch.object(ws, "sync_favorites_m3u8_to_drive"),
+        ):
+            resp = api_edit_album(
+                ws.EditAlbumRequest(
+                    artist="Nirvana",
+                    old_album="Old Album",
+                    new_album="Nevermind",
+                    year="1991",
+                    rename_folder=True,
+                    cover_data_url=data_url,
+                )
+            )
+            job_id = resp["job_id"]
+            job = None
+            for _ in range(100):
+                job = api_job(job_id=job_id, after=0)
+                if job["status"] in ("done", "error"):
+                    break
+                time.sleep(0.03)
+
+        self.assertEqual(job["status"], "done", msg=str(job))
+        res = job["result"]
+        self.assertEqual(res["updated_count"], 1)
+        self.assertEqual(res["new_folder"], "Nevermind")
+        self.assertTrue(res["cover_updated"])
+
+        new_remote = "gdrive:Músicas/Nirvana/Nevermind/01 - Smells Like Teen Spirit.mp3"
+        self.assertIn(new_remote, uploaded_bytes)
+        self.assertIn("gdrive:Músicas/Nirvana/Old Album/01 - Smells Like Teen Spirit.mp3", deleted_remotes)
+        self.assertIn("gdrive:Músicas/Nirvana/Old Album", rmdirs_remotes)
+
+        # Verifica tags e capa realmente gravadas no arquivo bruto enviado ao Drive
+        verify_mp3 = self.tmp_path / "verified_out.mp3"
+        verify_mp3.write_bytes(uploaded_bytes[new_remote])
+        out_id3 = ID3(verify_mp3)
+        self.assertEqual(str(out_id3["TALB"]), "Nevermind")
+        apics = out_id3.getall("APIC")
+        self.assertEqual(len(apics), 1)
+        self.assertEqual(apics[0].mime, "image/png")
+        self.assertEqual(bytes(apics[0].data), fake_png)
+
+        # Catalogo, cache de capas, ano e favoritas atualizados
+        updated_cat = ws.load_catalog_cache(self.catalog_cache)
+        self.assertEqual(
+            updated_cat["tracks_by_artist"]["Nirvana"],
+            ["Nirvana/Nevermind/01 - Smells Like Teen Spirit.mp3"],
+        )
+        favs = ws.load_favorites_store(self.favorites_file)
+        self.assertEqual(favs[0]["path"], "Nirvana/Nevermind/01 - Smells Like Teen Spirit.mp3")
+        self.assertEqual(
+            ws.get_cached_album_year("Nirvana", "Nevermind", cache_path=self.album_years_cache_file),
+            "1991",
+        )
 
 
 if __name__ == "__main__":

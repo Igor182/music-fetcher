@@ -1,7 +1,11 @@
+import json
 import re
 import shutil
 import subprocess
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from core.catalog import (
@@ -724,13 +728,222 @@ def parse_smart_playlist_query(
     }
 
 
+_EXT_HTTP_HEADERS = {
+    "User-Agent": "MusicFetcherStudio/2.0 (https://github.com/igormelo/music-fetcher)",
+    "Accept": "application/json",
+}
+_EXT_TRACK_PREFIX_RE = re.compile(r"^\s*\d{1,3}\s*[-._–—)\]]+\s*")
+_EXT_TRACK_SUFFIX_RE = re.compile(
+    r"\s*[\(\[](?:remaster(?:ed)?(?:\s*\d{4})?|\d{4}\s*remaster(?:ed)?|"
+    r"official\s*(?:music\s*)?(?:video|audio)|radio\s*edit|album\s*version|"
+    r"single\s*version|explicit|clean|deluxe(?:\s*edition)?|bonus\s*track|"
+    r"feat\.?[^)\]]*)[\)\]]",
+    re.IGNORECASE,
+)
+_EXT_DASH_SUFFIX_RE = re.compile(
+    r"\s*[-–—]\s*(?:\d{4}\s*)?(?:remaster(?:ed)?|radio\s*edit|album\s*version|single\s*version).*$",
+    re.IGNORECASE,
+)
+
+
+def _norm_match_title(raw_title: str) -> str:
+    t = str(raw_title or "").strip()
+    t = re.sub(r"\.(?:m4a|mp3|flac|ogg|opus|wav|aac|wma|mp4)$", "", t, flags=re.IGNORECASE)
+    t = _EXT_TRACK_PREFIX_RE.sub("", t).strip()
+    t = _EXT_TRACK_SUFFIX_RE.sub("", t).strip()
+    t = _EXT_DASH_SUFFIX_RE.sub("", t).strip()
+    plain = strip_accents(t).lower()
+    return re.sub(r"[^a-z0-9]+", "", plain)
+
+
+def _norm_match_artist(raw_artist: str) -> str:
+    plain = strip_accents(str(raw_artist or "")).lower()
+    plain = re.sub(r"^the\s+", "", plain.strip())
+    return re.sub(r"[^a-z0-9]+", "", plain)
+
+
+def _http_get_json_fast(url: str, timeout: float = 4.5):
+    req = urllib.request.Request(url, headers=_EXT_HTTP_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return None
+
+
+def lookup_external_smart_tracks(
+    query: str,
+    max_tracks: int = 45,
+    timeout: float = 4.5,
+) -> dict:
+    """
+    Busca playlists e faixas reais correspondentes ao tema na API publica da Deezer
+    (sem chave) com fallback rapido na iTunes Search API.
+    """
+    clean_q = str(query or "").strip()
+    if not clean_q:
+        return {"source": "", "playlists": [], "items": []}
+
+    items: list[dict] = []
+    seen_keys: set[tuple[str, str]] = set()
+    used_playlists: list[str] = []
+    source_name = ""
+
+    def _add_item(title: str, artist: str, album: str, cover_url: str, duration: int | None, src: str) -> None:
+        t_clean = str(title or "").strip()
+        a_clean = str(artist or "").strip()
+        if not t_clean or not a_clean:
+            return
+        k = (_norm_match_artist(a_clean), _norm_match_title(t_clean))
+        if not k[0] or not k[1] or k in seen_keys:
+            return
+        seen_keys.add(k)
+        items.append(
+            {
+                "title": t_clean,
+                "artist": a_clean,
+                "album": str(album or "").strip(),
+                "cover_url": str(cover_url or "").strip(),
+                "duration": int(duration) if isinstance(duration, (int, float)) and duration > 0 else None,
+                "source": src,
+                "query": f"{a_clean} - {t_clean}",
+            }
+        )
+
+    # 1. Deezer: busca playlists tematicas primeiro (ex: "rock anos 70", "punk 90", "mpb calmo")
+    pl_url = f"https://api.deezer.com/search/playlist?q={urllib.parse.quote(clean_q)}&limit=4"
+    pl_data = _http_get_json_fast(pl_url, timeout=timeout)
+    for pl in ((pl_data or {}).get("data") or [])[:2]:
+        if not isinstance(pl, dict):
+            continue
+        pl_id = pl.get("id")
+        if not pl_id or int(pl.get("nb_tracks") or 0) <= 0:
+            continue
+        tr_data = _http_get_json_fast(f"https://api.deezer.com/playlist/{pl_id}/tracks?limit=35", timeout=timeout)
+        tr_list = (tr_data or {}).get("data") or []
+        if tr_list:
+            source_name = "Deezer"
+            pl_title = str(pl.get("title") or "").strip()
+            if pl_title:
+                used_playlists.append(pl_title)
+            for tr in tr_list:
+                if not isinstance(tr, dict):
+                    continue
+                art = (tr.get("artist") or {}).get("name") or ""
+                alb_obj = tr.get("album") or {}
+                alb = alb_obj.get("title") or ""
+                cov = alb_obj.get("cover_medium") or alb_obj.get("cover") or ""
+                _add_item(tr.get("title") or "", art, alb, cov, tr.get("duration"), "Deezer")
+                if len(items) >= max_tracks:
+                    break
+        if len(items) >= max_tracks:
+            break
+
+    # 2. Deezer: complementa com busca direta de faixas se veio pouco das playlists
+    if len(items) < 20:
+        tr_url = f"https://api.deezer.com/search/track?q={urllib.parse.quote(clean_q)}&limit=25"
+        tr_data = _http_get_json_fast(tr_url, timeout=timeout)
+        for tr in (tr_data or {}).get("data") or []:
+            if not isinstance(tr, dict):
+                continue
+            art = (tr.get("artist") or {}).get("name") or ""
+            alb_obj = tr.get("album") or {}
+            alb = alb_obj.get("title") or ""
+            cov = alb_obj.get("cover_medium") or alb_obj.get("cover") or ""
+            if art and tr.get("title"):
+                if not source_name:
+                    source_name = "Deezer"
+                _add_item(tr.get("title") or "", art, alb, cov, tr.get("duration"), "Deezer")
+                if len(items) >= max_tracks:
+                    break
+
+    # 3. Fallback iTunes Search API se Deezer falhar ou nao retornar nada
+    if not items:
+        it_url = f"https://itunes.apple.com/search?term={urllib.parse.quote(clean_q)}&entity=song&limit=30"
+        it_data = _http_get_json_fast(it_url, timeout=timeout)
+        for tr in (it_data or {}).get("results") or []:
+            if not isinstance(tr, dict):
+                continue
+            dur_ms = tr.get("trackTimeMillis")
+            dur_s = int(round(dur_ms / 1000.0)) if isinstance(dur_ms, (int, float)) and dur_ms > 0 else None
+            cov = str(tr.get("artworkUrl100") or "").replace("100x100bb", "300x300bb")
+            if tr.get("artistName") and tr.get("trackName"):
+                source_name = "iTunes"
+                _add_item(tr.get("trackName") or "", tr.get("artistName") or "", tr.get("collectionName") or "", cov, dur_s, "iTunes")
+                if len(items) >= max_tracks:
+                    break
+
+    return {
+        "source": source_name,
+        "playlists": used_playlists,
+        "items": items[:max_tracks],
+    }
+
+
+def _build_catalog_match_index(tracks_by_artist: dict[str, list[str]]) -> tuple[dict[tuple[str, str], str], dict[str, list[tuple[str, str]]]]:
+    exact_map: dict[tuple[str, str], str] = {}
+    by_artist: dict[str, list[tuple[str, str]]] = {}
+    for art, rels in (tracks_by_artist or {}).items():
+        art_key = _norm_match_artist(art)
+        if not art_key:
+            continue
+        bucket = by_artist.setdefault(art_key, [])
+        for rel in rels or []:
+            clean = normalize_rel_track_path(rel)
+            if not clean or not clean.lower().endswith(AUDIO_EXTENSIONS):
+                continue
+            stem = Path(clean).stem
+            t_key = _norm_match_title(stem)
+            if not t_key:
+                continue
+            exact_map.setdefault((art_key, t_key), clean)
+            bucket.append((t_key, clean))
+    return exact_map, by_artist
+
+
+def _find_catalog_match_for_external(
+    artist: str,
+    title: str,
+    exact_map: dict[tuple[str, str], str],
+    by_artist: dict[str, list[tuple[str, str]]],
+) -> str | None:
+    a_key = _norm_match_artist(artist)
+    t_key = _norm_match_title(title)
+    if not a_key or not t_key:
+        return None
+
+    direct = exact_map.get((a_key, t_key))
+    if direct:
+        return direct
+
+    candidate_buckets: list[list[tuple[str, str]]] = []
+    if a_key in by_artist:
+        candidate_buckets.append(by_artist[a_key])
+    elif len(a_key) >= 4:
+        for cat_a, bucket in by_artist.items():
+            if len(cat_a) >= 4 and (a_key in cat_a or cat_a in a_key):
+                candidate_buckets.append(bucket)
+
+    for bucket in candidate_buckets:
+        for cat_t, rel in bucket:
+            if cat_t == t_key:
+                return rel
+            shorter, longer = (t_key, cat_t) if len(t_key) <= len(cat_t) else (cat_t, t_key)
+            if len(shorter) >= 5 and shorter in longer:
+                return rel
+    return None
+
+
 def build_smart_playlist_preview(
     query: str,
     catalog_cache: dict,
     genre_cache: dict,
     limit: int = 150,
+    use_external: bool = True,
 ) -> dict:
-    """Gera previa inteligente de faixas a partir de uma descricao em linguagem natural."""
+    """Gera previa inteligente cruzando API publica da Deezer/iTunes com o catalogo local do Drive."""
     import genre_lookup as gl
 
     all_artists: list[str] = list((catalog_cache or {}).get("artists") or [])
@@ -740,7 +953,40 @@ def build_smart_playlist_preview(
 
     parsed = parse_smart_playlist_query(query, catalog_artists=all_artists)
 
-    # Determina artistas elegiveis
+    # 1. Consulta externa opcional (Deezer / iTunes) e cruzamento com o catalogo local do Drive
+    external_source = ""
+    external_playlists: list[str] = []
+    deezer_matched_tracks: list[dict] = []
+    external_suggestions: list[dict] = []
+    seen_drive_paths: set[str] = set()
+
+    if use_external and parsed["query"] and not parsed["audio_format"]:
+        ext = lookup_external_smart_tracks(parsed["query"], max_tracks=45)
+        external_source = ext.get("source") or ""
+        external_playlists = list(ext.get("playlists") or [])
+        ext_items = ext.get("items") or []
+        if ext_items:
+            exact_map, by_artist = _build_catalog_match_index(tracks_by_artist)
+            for item in ext_items:
+                matched_rel = _find_catalog_match_for_external(
+                    item["artist"],
+                    item["title"],
+                    exact_map,
+                    by_artist,
+                )
+                if matched_rel:
+                    low_p = matched_rel.lower()
+                    if low_p not in seen_drive_paths:
+                        seen_drive_paths.add(low_p)
+                        tr_obj = parse_playlist_track_item(matched_rel)
+                        tr_obj["in_drive"] = True
+                        tr_obj["matched_by"] = external_source.lower() or "deezer"
+                        deezer_matched_tracks.append(tr_obj)
+                else:
+                    if len(external_suggestions) < 25:
+                        external_suggestions.append({**item, "in_drive": False})
+
+    # 2. Filtro local inteligente por genero / decada / clima / origem / artista (sempre ativo como base e fallback)
     if parsed["artists"]:
         candidate_artists = list(parsed["artists"])
     elif parsed["genres"]:
@@ -798,27 +1044,43 @@ def build_smart_playlist_preview(
                     ):
                         continue
 
-                found.append(parse_playlist_track_item(clean))
+                tr_obj = parse_playlist_track_item(clean)
+                tr_obj["in_drive"] = True
+                tr_obj["matched_by"] = "local"
+                found.append(tr_obj)
         return found
 
-    # Se usuario pediu genero + mood (ex: "mpb calmo"), prioriza faixas que batem mood keyword, depois expande pro genero
     has_both_genre_and_mood = bool(parsed["genres"] and kw_mood)
-    matched_tracks = _collect_tracks(candidate_artists, require_year=True, require_mood_kw=has_both_genre_and_mood)
+    local_tracks = _collect_tracks(candidate_artists, require_year=True, require_mood_kw=has_both_genre_and_mood)
     relaxed_note = ""
 
-    if has_both_genre_and_mood and len(matched_tracks) < 12:
+    if has_both_genre_and_mood and len(local_tracks) < 12:
         broader = _collect_tracks(candidate_artists, require_year=True, require_mood_kw=False)
-        seen_paths = {t["path"].lower() for t in matched_tracks}
+        seen_local = {t["path"].lower() for t in local_tracks}
         for t in broader:
-            if t["path"].lower() not in seen_paths:
-                seen_paths.add(t["path"].lower())
-                matched_tracks.append(t)
+            if t["path"].lower() not in seen_local:
+                seen_local.add(t["path"].lower())
+                local_tracks.append(t)
 
-    # Se filtro de ano/decada nao encontrou nada (ex: pastas sem ano no nome) mas havia genero/artista, informa
-    if not matched_tracks and (year_min is not None or year_max is not None) and (parsed["genres"] or parsed["artists"]):
-        relaxed_note = "Nenhuma pasta trazia esse ano no nome; considere organizar/datar os álbuns ou ajustar o filtro."
+    # Combina: primeiro as faixas curadas pela Deezer/iTunes que ja existem no Drive, depois as do filtro local
+    combined_tracks: list[dict] = list(deezer_matched_tracks)
+    for t in local_tracks:
+        low_p = t["path"].lower()
+        if low_p not in seen_drive_paths:
+            seen_drive_paths.add(low_p)
+            combined_tracks.append(t)
 
-    total_found = len(matched_tracks)
+    if not combined_tracks and (year_min is not None or year_max is not None) and (parsed["genres"] or parsed["artists"]):
+        relaxed_note = "Nenhuma pasta local trazia esse ano no nome; veja as sugestões externas abaixo ou ajuste o filtro."
+    elif external_source and (deezer_matched_tracks or external_suggestions):
+        pl_hint = f" ({', '.join(external_playlists[:2])})" if external_playlists else ""
+        relaxed_note = (
+            f"Combinado com busca online ({external_source}{pl_hint}): "
+            f"{len(deezer_matched_tracks)} faixa(s) já encontradas no seu Drive e "
+            f"{len(external_suggestions)} sugestão(ões) disponíveis para baixar."
+        )
+
+    total_found = len(combined_tracks)
     return {
         "query": parsed["query"],
         "suggested_name": parsed["suggested_name"],
@@ -833,6 +1095,10 @@ def build_smart_playlist_preview(
             "artists": parsed["artists"],
         },
         "note": relaxed_note,
+        "external_source": external_source,
+        "external_playlists": external_playlists,
+        "deezer_matched_count": len(deezer_matched_tracks),
+        "external_suggestions": external_suggestions,
         "total": total_found,
-        "tracks": matched_tracks[:limit],
+        "tracks": combined_tracks[:limit],
     }
