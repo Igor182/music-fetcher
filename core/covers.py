@@ -1118,6 +1118,110 @@ def lookup_track_metadata(
     return meta
 
 
+def search_cover_candidates_online(
+    artist: str = "",
+    title: str = "",
+    album: str = "",
+    limit: int = 6,
+) -> list[dict]:
+    """
+    Busca opcoes de capa na internet (Deezer + iTunes) a partir dos metadados da faixa
+    (artista, titulo e/ou album) para escolha do usuario na UI.
+    """
+    clean_art = "" if is_likely_playlist_name(artist) else str(artist or "").strip()
+    clean_tit = clean_track_title_for_lookup(title) if title else ""
+    clean_alb = clean_album_for_search(album) if album else ""
+
+    if not (clean_art or clean_tit or clean_alb):
+        return []
+
+    candidates: list[dict] = []
+    seen_urls: set[str] = set()
+
+    def _add(url: str | None, alb_name: str, art_name: str, track_name: str, source: str) -> None:
+        if not url or len(candidates) >= limit:
+            return
+        u = str(url).strip()
+        if not u.startswith(("http://", "https://")) or u in seen_urls:
+            return
+        seen_urls.add(u)
+        candidates.append(
+            {
+                "cover_url": u,
+                "album": str(alb_name or "").strip(),
+                "artist": str(art_name or "").strip(),
+                "title": str(track_name or "").strip(),
+                "source": source,
+            }
+        )
+
+    # 1. Busca por album no Deezer (quando album informado)
+    if clean_alb:
+        q_alb = f'artist:"{clean_art}" album:"{clean_alb}"' if clean_art else clean_alb
+        dz_alb = _http_get_json(f"https://api.deezer.com/search/album?q={urllib.parse.quote(q_alb)}&limit=6")
+        for it in (dz_alb or {}).get("data") or []:
+            if not isinstance(it, dict):
+                continue
+            c_url = None
+            for f in ("cover_xl", "cover_big", "cover_medium"):
+                if _is_valid_deezer_image_url(it.get(f)):
+                    c_url = it[f]
+                    break
+            _add(
+                c_url,
+                it.get("title") or "",
+                (it.get("artist") or {}).get("name") or clean_art,
+                clean_tit,
+                "Deezer",
+            )
+
+    # 2. Busca por faixa no Deezer (quando titulo informado)
+    if clean_tit and len(candidates) < limit:
+        q_tr = f'artist:"{clean_art}" track:"{clean_tit}"' if clean_art else clean_tit
+        dz_tr = _http_get_json(f"https://api.deezer.com/search/track?q={urllib.parse.quote(q_tr)}&limit=8")
+        for it in (dz_tr or {}).get("data") or []:
+            if not isinstance(it, dict):
+                continue
+            alb_obj = it.get("album") or {}
+            c_url = None
+            for f in ("cover_xl", "cover_big", "cover_medium"):
+                if _is_valid_deezer_image_url(alb_obj.get(f)):
+                    c_url = alb_obj[f]
+                    break
+            _add(
+                c_url,
+                alb_obj.get("title") or "",
+                (it.get("artist") or {}).get("name") or clean_art,
+                it.get("title") or clean_tit,
+                "Deezer",
+            )
+
+    # 3. Complemento via iTunes Search API (song / album)
+    if len(candidates) < limit:
+        term = " ".join(p for p in (clean_art, clean_tit or clean_alb) if p).strip()
+        entity = "song" if clean_tit else "album"
+        it_url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(
+            {"term": term, "entity": entity, "limit": 8}
+        )
+        it_data = _http_get_json(it_url)
+        for it in (it_data or {}).get("results") or []:
+            if not isinstance(it, dict):
+                continue
+            art_url = it.get("artworkUrl100") or it.get("artworkUrl60")
+            if not art_url:
+                continue
+            hi_url = re.sub(r"\d+x\d+bb", "600x600bb", str(art_url))
+            _add(
+                hi_url,
+                it.get("collectionName") or "",
+                it.get("artistName") or clean_art,
+                it.get("trackName") or clean_tit,
+                "iTunes",
+            )
+
+    return candidates[:limit]
+
+
 # --- Resolucao e cache persistente de Ano de Lancamento de Albuns ---
 
 ALBUM_YEARS_CACHE_FILE = BASE_DIR / "album_years_cache.json"

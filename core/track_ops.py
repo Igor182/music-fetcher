@@ -137,8 +137,13 @@ def update_track_metadata_on_drive(
     auto_fix: bool = False,
     fetch_cover: bool = True,
     organize_folder: bool = False,
+    cover_bytes: bytes | None = None,
+    cover_mime: str = "",
+    cover_url: str = "",
+    auto_fetch_cover: bool = False,
     audio_cache_dir: Path = AUDIO_CACHE_DIR,
     catalog_cache_path: Path = CATALOG_CACHE_FILE,
+    covers_cache_dir: Path = COVERS_CACHE_DIR,
     log_cb: Callable[[str], None] | None = None,
 ) -> dict:
     """
@@ -177,8 +182,10 @@ def update_track_metadata_on_drive(
         final_title = title.strip() or orig_meta.get("title") or Path(clean_rel).stem
         final_year = str(year or "").strip() or orig_meta.get("year") or ""
         final_track = track if (isinstance(track, int) and track > 0) else orig_meta.get("track")
-        cover_bytes = orig_meta.get("cover_bytes")
-        cover_is_png = bool(orig_meta.get("cover_is_png"))
+        final_cover_bytes = orig_meta.get("cover_bytes")
+        final_cover_is_png = bool(orig_meta.get("cover_is_png"))
+        custom_cover_applied = False
+        custom_cover_mime = ""
 
         if auto_fix:
             if log_cb:
@@ -192,8 +199,10 @@ def update_track_metadata_on_drive(
                 final_year = api_meta.get("year") or final_year
                 final_track = api_meta.get("track") or final_track
                 if api_meta.get("cover_bytes"):
-                    cover_bytes = api_meta["cover_bytes"]
-                    cover_is_png = bool(api_meta.get("cover_is_png"))
+                    final_cover_bytes = api_meta["cover_bytes"]
+                    final_cover_is_png = bool(api_meta.get("cover_is_png"))
+                    custom_cover_applied = True
+                    custom_cover_mime = "image/png" if final_cover_is_png else "image/jpeg"
                 if log_cb:
                     log_cb(
                         f"  Encontrado ({api_meta.get('source')}): {final_artist} / {final_album} / "
@@ -203,6 +212,53 @@ def update_track_metadata_on_drive(
                 log_cb("  [AVISO] Nenhum resultado oficial encontrado na API; aplicando tags informadas.")
         elif log_cb:
             log_cb(f"[2/4] Preparando tags: {final_artist} / {final_album} / {final_title}")
+
+        # Sobrescreve capa se o usuario enviou imagem, colou URL ou pediu busca automatica
+        if cover_bytes:
+            conv_bytes, conv_mime = _convert_image_to_embeddable(cover_bytes, cover_mime)
+            final_cover_bytes = conv_bytes
+            final_cover_is_png = conv_mime == "image/png"
+            custom_cover_applied = True
+            custom_cover_mime = conv_mime
+            if log_cb:
+                log_cb(f"  [CAPA] Usando imagem enviada ({len(conv_bytes) // 1024} KB, {conv_mime}).")
+        elif str(cover_url or "").strip():
+            url_clean = str(cover_url).strip()
+            if log_cb:
+                log_cb(f"  [CAPA] Baixando capa selecionada de {url_clean}...")
+            dl = _download_image_bytes(url_clean)
+            if not dl:
+                raise ValueError("Nao foi possivel baixar a imagem da URL informada.")
+            conv_bytes, conv_mime = _convert_image_to_embeddable(dl[0], dl[1])
+            final_cover_bytes = conv_bytes
+            final_cover_is_png = conv_mime == "image/png"
+            custom_cover_applied = True
+            custom_cover_mime = conv_mime
+        elif auto_fetch_cover:
+            if log_cb:
+                log_cb(
+                    f"  [CAPA] Buscando capa na internet pelos metadados ({final_artist} / {final_album or final_title})..."
+                )
+            found_url = None
+            if final_artist and final_album:
+                found_url = lookup_deezer_cover_url(final_artist, final_album) or lookup_itunes_cover_url(
+                    final_artist, final_album
+                )
+            if not found_url and final_title:
+                tr_meta = lookup_track_metadata(final_artist, final_title, download_cover=False)
+                found_url = (tr_meta or {}).get("cover_url")
+            if found_url:
+                dl = _download_image_bytes(found_url)
+                if dl:
+                    conv_bytes, conv_mime = _convert_image_to_embeddable(dl[0], dl[1])
+                    final_cover_bytes = conv_bytes
+                    final_cover_is_png = conv_mime == "image/png"
+                    custom_cover_applied = True
+                    custom_cover_mime = conv_mime
+                    if log_cb:
+                        log_cb(f"  Capa oficial baixada ({len(conv_bytes) // 1024} KB).")
+            elif log_cb:
+                log_cb("  [AVISO] Nenhuma capa encontrada na internet para estes metadados.")
 
         if log_cb:
             log_cb("[3/4] Gravando metadados e capa no arquivo com mutagen...")
@@ -215,11 +271,11 @@ def update_track_metadata_on_drive(
                 "title": final_title,
                 "year": final_year,
                 "track": final_track,
-                "cover_bytes": cover_bytes,
-                "cover_is_png": cover_is_png,
+                "cover_bytes": final_cover_bytes,
+                "cover_is_png": final_cover_is_png,
             },
             overwrite=True,
-            fetch_cover_if_missing=bool(fetch_cover or auto_fix),
+            fetch_cover_if_missing=bool((fetch_cover or auto_fix) and not custom_cover_applied),
         )
 
         # Determina caminho final no Drive
@@ -278,6 +334,15 @@ def update_track_metadata_on_drive(
             invalidate_cached_audio(new_rel, cache_dir=audio_cache_dir)
             update_catalog_cache_track_move(clean_rel, new_rel, cache_path=catalog_cache_path)
 
+        if custom_cover_applied and final_cover_bytes and final_artist and final_album:
+            save_cover_bytes_to_cache(
+                final_artist,
+                final_album,
+                final_cover_bytes,
+                custom_cover_mime or ("image/png" if final_cover_is_png else "image/jpeg"),
+                cache_dir=covers_cache_dir,
+            )
+
         if log_cb:
             log_cb(f"[SUCESSO] Metadados atualizados em '{new_rel}'!")
         return {
@@ -291,6 +356,7 @@ def update_track_metadata_on_drive(
             "title": final_title,
             "year": final_year,
             "track": final_track,
+            "cover_updated": custom_cover_applied,
         }
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)

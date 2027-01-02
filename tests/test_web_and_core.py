@@ -2431,6 +2431,110 @@ class TestFastAPIBackend(unittest.TestCase):
             "1991",
         )
 
+    def test_track_cover_search_and_custom_cover_embed(self):
+        import base64
+        import shutil
+        from mutagen.id3 import ID3, TIT2, TPE1
+
+        # 1. Endpoint /api/catalog/track/cover-search retorna candidatos deduplicados de Deezer + iTunes
+        import core.covers as cov_mod
+
+        def _fake_json(url, timeout=8.0):
+            if "api.deezer.com/search/album" in url:
+                return {
+                    "data": [
+                        {
+                            "title": "Californication",
+                            "artist": {"name": "Red Hot Chili Peppers"},
+                            "cover_xl": "https://cdn-images.dzcdn.net/images/cover/abc123/1000x1000.jpg",
+                        }
+                    ]
+                }
+            if "api.deezer.com/search/track" in url:
+                return {"data": []}
+            if "itunes.apple.com/search" in url:
+                return {
+                    "results": [
+                        {
+                            "trackName": "Scar Tissue",
+                            "artistName": "Red Hot Chili Peppers",
+                            "collectionName": "Californication",
+                            "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg",
+                        }
+                    ]
+                }
+            return None
+
+        api_cov_search = _find_route_endpoint(self.app, "/api/catalog/track/cover-search", "GET")
+        with mock.patch.object(cov_mod, "_http_get_json", side_effect=_fake_json):
+            res_search = api_cov_search(artist="Red Hot Chili Peppers", title="Scar Tissue", album="Californication", limit=6)
+        self.assertEqual(res_search["count"], 2)
+        self.assertEqual(res_search["items"][0]["source"], "Deezer")
+        self.assertIn("600x600bb", res_search["items"][1]["cover_url"])
+
+        # 2. Endpoint /api/catalog/track/edit grava capa personalizada (cover_data_url) na faixa bruta
+        src_mp3 = self.tmp_path / "scar.mp3"
+        src_mp3.write_bytes(b"\xff\xfb\x90\x00" + b"\x00" * 417)
+        tags = ID3()
+        tags.add(TIT2(encoding=3, text=["Scar Tissue"]))
+        tags.add(TPE1(encoding=3, text=["Red Hot Chili Peppers"]))
+        tags.save(src_mp3, v2_version=3)
+
+        uploaded = {}
+
+        def _fake_stream_subproc(cmd, env=None, log_cb=None, captured_out=None):
+            src_arg, dst_arg = cmd[2], cmd[3]
+            if src_arg.startswith("gdrive:"):
+                shutil.copy2(src_mp3, Path(dst_arg))
+            else:
+                uploaded[dst_arg] = Path(src_arg).read_bytes()
+            return 0
+
+        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + b"\x00" * 32
+        data_url = "data:image/png;base64," + base64.b64encode(fake_png).decode("ascii")
+
+        import core.track_ops as track_ops_mod
+
+        api_edit_track = _find_route_endpoint(self.app, "/api/catalog/track/edit", "POST")
+        api_job = _find_route_endpoint(self.app, "/api/jobs/{job_id}", "GET")
+        with (
+            mock.patch.object(track_ops_mod, "run_streaming_subprocess", side_effect=_fake_stream_subproc),
+            mock.patch.object(ws, "sync_favorites_m3u8_to_drive"),
+        ):
+            job_resp = api_edit_track(
+                ws.TrackEditMetadataRequest(
+                    rel_path="Red Hot Chili Peppers/Californication/03 - Scar Tissue.mp3",
+                    title="Scar Tissue",
+                    artist="Red Hot Chili Peppers",
+                    album="Californication",
+                    cover_data_url=data_url,
+                )
+            )
+            job = None
+            for _ in range(100):
+                job = api_job(job_id=job_resp["job_id"], after=0)
+                if job["status"] in ("done", "error"):
+                    break
+                time.sleep(0.03)
+
+        self.assertEqual(job["status"], "done", msg=str(job))
+        self.assertTrue(job["result"]["cover_updated"])
+        remote_key = "gdrive:Músicas/Red Hot Chili Peppers/Californication/03 - Scar Tissue.mp3"
+        self.assertIn(remote_key, uploaded)
+        out_file = self.tmp_path / "scar_out.mp3"
+        out_file.write_bytes(uploaded[remote_key])
+        out_id3 = ID3(out_file)
+        apics = out_id3.getall("APIC")
+        self.assertEqual(len(apics), 1)
+        self.assertEqual(bytes(apics[0].data), fake_png)
+
+        # Verifica elementos de UI no modal de faixa
+        html = (ws.WEB_DIR / "index.html").read_text(encoding="utf-8")
+        js = (ws.WEB_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertIn('id="btn-edit-meta-search-cover"', html)
+        self.assertIn('id="edit-meta-cover-results"', html)
+        self.assertIn("/api/catalog/track/cover-search?", js)
+
 
 if __name__ == "__main__":
     unittest.main()

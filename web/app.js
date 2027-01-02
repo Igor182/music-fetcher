@@ -6848,21 +6848,37 @@ function openEditAlbumModal(artist, album) {
           }),
         });
 
-        await pollJob(res.job_id, {
-          logEl,
-          onDone: async (job) => {
-            const result = job.result || {};
-            const finalFolder = result.new_folder || oldAlbum;
-            titleEl.textContent = `Concluído (${result.updated_count || 0} faixa(s) atualizada(s))`;
-            showToast(`Álbum "${result.new_album || finalFolder}" atualizado no Drive!`);
+        pollJob(res.job_id, {
+          onLog: (lines) => {
+            logEl.textContent += lines.join("\n") + "\n";
+            logEl.scrollTop = logEl.scrollHeight;
+          },
+          onDone: async (result) => {
+            const safeRes = result && typeof result === "object" ? result : {};
+            const finalFolder = safeRes.new_folder || oldAlbum;
+            titleEl.textContent = `Concluído (${safeRes.updated_count || 0} faixa(s) atualizada(s))`;
+            saveBtn.disabled = false;
+            saveBtn.textContent = "Salvar no Drive";
+
+            // Atualiza o alvo do modal caso o usuário edite novamente sem fechar
+            _editAlbumTarget = { artist, album: finalFolder };
+            document.getElementById("edit-album-orig-label").textContent = `${artist} / ${finalFolder}`;
+            _editAlbumCoverDataUrl = "";
+            if (fileInput) fileInput.value = "";
+            if (urlInput) urlInput.value = "";
+            if (autoCheck) autoCheck.checked = false;
+            if (clearBtn) clearBtn.classList.add("hidden");
+
+            showToast(`Álbum "${safeRes.new_album || finalFolder}" atualizado no Drive!`);
 
             // Cache-busting das capas (antiga e nova) + recarregamento do artista/álbum
             bumpCoverVersion(artist, oldAlbum);
             bumpCoverVersion(artist, finalFolder);
-            if (result.new_album) bumpCoverVersion(artist, result.new_album);
+            if (safeRes.new_album) bumpCoverVersion(artist, safeRes.new_album);
+            setEditAlbumPreviewSrc(buildCoverUrl(artist, finalFolder), "Capa atualizada");
 
-            if (result.year) {
-              state.albumYears[`${artist.toLowerCase()}|${finalFolder.toLowerCase()}`] = result.year;
+            if (safeRes.year) {
+              state.albumYears[`${artist.toLowerCase()}|${finalFolder.toLowerCase()}`] = safeRes.year;
             }
 
             // Recarrega detalhes do artista expandido e catálogo
@@ -6896,18 +6912,23 @@ function openEditAlbumModal(artist, album) {
               updateMiniPlayerCover(artist, finalFolder);
             }
           },
-          onError: (job) => {
+          onError: (errMsg) => {
+            const msg = typeof errMsg === "string" && errMsg.trim() ? errMsg : "Falha ao atualizar álbum.";
             titleEl.textContent = "Falha ao atualizar álbum";
-            showToast(`Erro ao atualizar álbum: ${job.error || "falha desconhecida"}`, "error");
+            if (!logEl.textContent.trim()) {
+              logEl.textContent = `${msg}\n`;
+            }
+            saveBtn.disabled = false;
+            saveBtn.textContent = "Salvar no Drive";
+            showToast(`Erro ao atualizar álbum: ${msg}`, "error");
           },
         });
       } catch (err) {
         titleEl.textContent = "Erro";
-        logEl.textContent = err.message;
-        showToast(`Erro: ${err.message}`, "error");
-      } finally {
+        logEl.textContent = `${err.message}\n`;
         saveBtn.disabled = false;
         saveBtn.textContent = "Salvar no Drive";
+        showToast(`Erro: ${err.message}`, "error");
       }
     });
   }
@@ -7023,9 +7044,45 @@ document.getElementById("add-to-pl-list").addEventListener("click", async (e) =>
   }
 });
 
-// Modal: Arrumar Música / Editar Metadados
+// Modal: Arrumar Música / Editar Metadados (com alteração de capa e busca na internet)
+let _editMetaCoverDataUrl = "";
+let _editMetaOrigTrack = null;
+
+function setEditMetaCoverPreview(src, statusText = "Capa atual") {
+  const img = document.getElementById("edit-meta-cover-img");
+  const statusEl = document.getElementById("edit-meta-cover-status");
+  if (statusEl) statusEl.textContent = statusText;
+  if (!img) return;
+  img.classList.remove("loaded", "error");
+  if (!src) {
+    img.src = "";
+    img.classList.add("error");
+    return;
+  }
+  img.onload = () => img.classList.add("loaded");
+  img.onerror = () => img.classList.add("error");
+  img.src = src;
+}
+
+function resetEditMetaCoverControls(artist, album) {
+  _editMetaCoverDataUrl = "";
+  const fileInput = document.getElementById("edit-meta-cover-file");
+  const urlInput = document.getElementById("edit-meta-cover-url");
+  const clearBtn = document.getElementById("btn-edit-meta-clear-file");
+  const resultsEl = document.getElementById("edit-meta-cover-results");
+  if (fileInput) fileInput.value = "";
+  if (urlInput) urlInput.value = "";
+  if (clearBtn) clearBtn.classList.add("hidden");
+  if (resultsEl) {
+    resultsEl.innerHTML = "";
+    resultsEl.classList.add("hidden");
+  }
+  setEditMetaCoverPreview(artist ? buildCoverUrl(artist, album || "") : "", "Capa atual");
+}
+
 async function openEditMetadataModal(track) {
   state.editMetaTargetPath = track.path;
+  _editMetaOrigTrack = { ...track };
   document.getElementById("edit-meta-path").textContent = track.path;
   document.getElementById("edit-meta-title").value = track.title || "";
   document.getElementById("edit-meta-artist").value = track.artist || "";
@@ -7039,6 +7096,7 @@ async function openEditMetadataModal(track) {
   document.getElementById("edit-meta-job-panel").classList.add("hidden");
   document.getElementById("edit-meta-job-log").textContent = "";
   document.getElementById("btn-save-edit-meta").disabled = false;
+  resetEditMetaCoverControls(track.artist || "", track.album || "");
   document.getElementById("edit-meta-modal").classList.remove("hidden");
 
   try {
@@ -7050,6 +7108,12 @@ async function openEditMetadataModal(track) {
     document.getElementById("edit-meta-year").value = meta.year || "";
     document.getElementById("edit-meta-track").value = meta.track ? String(meta.track) : "";
     document.getElementById("edit-meta-filename").value = meta.filename || "";
+    if (!_editMetaCoverDataUrl && !document.getElementById("edit-meta-cover-url").value.trim()) {
+      setEditMetaCoverPreview(
+        buildCoverUrl(meta.artist || track.artist || "", meta.album || track.album || ""),
+        meta.has_cover ? "Capa embutida" : "Capa atual"
+      );
+    }
   } catch {
     // mantem valores preenchidos do DOM
   }
@@ -7060,6 +7124,143 @@ async function openEditMetadataModal(track) {
     document.getElementById("edit-meta-modal").classList.add("hidden");
   });
 });
+
+(function initEditMetaCoverControls() {
+  const pickBtn = document.getElementById("btn-edit-meta-pick-file");
+  const fileInput = document.getElementById("edit-meta-cover-file");
+  const clearBtn = document.getElementById("btn-edit-meta-clear-file");
+  const urlInput = document.getElementById("edit-meta-cover-url");
+  const searchBtn = document.getElementById("btn-edit-meta-search-cover");
+  const resultsEl = document.getElementById("edit-meta-cover-results");
+
+  if (pickBtn && fileInput) {
+    pickBtn.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        showToast("A imagem deve ter no máximo 5 MB.", "error");
+        fileInput.value = "";
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        _editMetaCoverDataUrl = String(reader.result || "");
+        if (urlInput) urlInput.value = "";
+        if (resultsEl) {
+          resultsEl.querySelectorAll(".cover-cand-btn").forEach((b) => b.classList.remove("active"));
+        }
+        if (clearBtn) clearBtn.classList.remove("hidden");
+        setEditMetaCoverPreview(_editMetaCoverDataUrl, `Nova capa (${file.name})`);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      const art = document.getElementById("edit-meta-artist").value.trim() || (_editMetaOrigTrack?.artist || "");
+      const alb = document.getElementById("edit-meta-album").value.trim() || (_editMetaOrigTrack?.album || "");
+      resetEditMetaCoverControls(art, alb);
+    });
+  }
+
+  if (urlInput) {
+    urlInput.addEventListener("input", () => {
+      const val = urlInput.value.trim();
+      if (val) {
+        _editMetaCoverDataUrl = "";
+        if (fileInput) fileInput.value = "";
+        if (clearBtn) clearBtn.classList.remove("hidden");
+        if (/^https?:\/\//i.test(val)) {
+          setEditMetaCoverPreview(val, "Nova capa (URL)");
+        }
+      } else if (!_editMetaCoverDataUrl) {
+        if (clearBtn) clearBtn.classList.add("hidden");
+        const art = document.getElementById("edit-meta-artist").value.trim() || (_editMetaOrigTrack?.artist || "");
+        const alb = document.getElementById("edit-meta-album").value.trim() || (_editMetaOrigTrack?.album || "");
+        setEditMetaCoverPreview(buildCoverUrl(art, alb), "Capa atual");
+      }
+    });
+  }
+
+  if (searchBtn) {
+    searchBtn.addEventListener("click", async () => {
+      const artist = document.getElementById("edit-meta-artist").value.trim();
+      const title = document.getElementById("edit-meta-title").value.trim();
+      const album = document.getElementById("edit-meta-album").value.trim();
+      if (!artist && !title && !album) {
+        showToast("Preencha artista, título ou álbum nos metadados para buscar capas.", "warn");
+        return;
+      }
+      searchBtn.disabled = true;
+      searchBtn.textContent = "Buscando...";
+      try {
+        const params = new URLSearchParams({ artist, title, album, limit: "6" });
+        const data = await apiFetch(`/api/catalog/track/cover-search?${params.toString()}`);
+        const items = data.items || [];
+        if (!items.length) {
+          showToast("Nenhuma capa encontrada na internet para esses metadados.", "warn");
+          if (resultsEl) {
+            resultsEl.innerHTML = "";
+            resultsEl.classList.add("hidden");
+          }
+          return;
+        }
+        if (resultsEl) {
+          resultsEl.innerHTML = items
+            .map((it, idx) => {
+              const tip = `${it.album || it.title || "Capa"} — ${it.artist || ""} (${it.source || "Web"})`;
+              return `
+                <button
+                  type="button"
+                  class="cover-cand-btn ${idx === 0 ? "active" : ""}"
+                  data-cover-cand-url="${escapeHtml(it.cover_url)}"
+                  data-cover-cand-source="${escapeHtml(it.source || "Web")}"
+                  title="${escapeHtml(tip)}"
+                >
+                  <img src="${escapeHtml(it.cover_url)}" alt="${escapeHtml(tip)}" loading="lazy" />
+                  <span class="cover-cand-tag">${escapeHtml(it.source || "Web")}</span>
+                </button>
+              `;
+            })
+            .join("");
+          resultsEl.classList.remove("hidden");
+        }
+        // Seleciona automaticamente o melhor resultado encontrado
+        const first = items[0];
+        _editMetaCoverDataUrl = "";
+        if (fileInput) fileInput.value = "";
+        if (urlInput) urlInput.value = first.cover_url;
+        if (clearBtn) clearBtn.classList.remove("hidden");
+        setEditMetaCoverPreview(first.cover_url, `Encontrada (${first.source || "Web"})`);
+        showToast(`${items.length} capa(s) encontrada(s)! Clique em uma opção ou salve no Drive.`);
+      } catch (err) {
+        showToast(err.message, "warn");
+      } finally {
+        searchBtn.disabled = false;
+        searchBtn.textContent = "🔍 Buscar capa na internet";
+      }
+    });
+  }
+
+  if (resultsEl) {
+    resultsEl.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cover-cand-btn");
+      if (!btn) return;
+      const chosenUrl = btn.dataset.coverCandUrl || "";
+      const srcLabel = btn.dataset.coverCandSource || "Web";
+      if (!chosenUrl) return;
+      resultsEl.querySelectorAll(".cover-cand-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      _editMetaCoverDataUrl = "";
+      if (fileInput) fileInput.value = "";
+      if (urlInput) urlInput.value = chosenUrl;
+      if (clearBtn) clearBtn.classList.remove("hidden");
+      setEditMetaCoverPreview(chosenUrl, `Selecionada (${srcLabel})`);
+    });
+  }
+})();
 
 document.getElementById("btn-edit-meta-autofill").addEventListener("click", async () => {
   const artist = document.getElementById("edit-meta-artist").value.trim();
@@ -7087,6 +7288,14 @@ document.getElementById("btn-edit-meta-autofill").addEventListener("click", asyn
       const ext = (state.editMetaTargetPath || ".m4a").match(/\.[^.]+$/)?.[0] || ".m4a";
       document.getElementById("edit-meta-filename").value = `${res.title}${ext}`;
     }
+    if (res.cover_url) {
+      _editMetaCoverDataUrl = "";
+      const urlInput = document.getElementById("edit-meta-cover-url");
+      const clearBtn = document.getElementById("btn-edit-meta-clear-file");
+      if (urlInput) urlInput.value = res.cover_url;
+      if (clearBtn) clearBtn.classList.remove("hidden");
+      setEditMetaCoverPreview(res.cover_url, `Oficial (${res.source || "Web"})`);
+    }
     document.getElementById("edit-meta-fetch-cover").checked = true;
     showToast(`Metadados oficiais preenchidos (${res.source})! Clique em Salvar no Drive.`);
   } catch (err) {
@@ -7106,6 +7315,7 @@ document.getElementById("btn-save-edit-meta").addEventListener("click", async ()
 
   const trackRaw = document.getElementById("edit-meta-track").value.trim();
   const trackNum = trackRaw && /^\d+$/.test(trackRaw) ? parseInt(trackRaw, 10) : null;
+  const coverUrlVal = (document.getElementById("edit-meta-cover-url")?.value || "").trim();
 
   btn.disabled = true;
   panel.classList.remove("hidden");
@@ -7126,6 +7336,8 @@ document.getElementById("btn-save-edit-meta").addEventListener("click", async ()
         new_filename: document.getElementById("edit-meta-filename").value.trim(),
         fetch_cover: document.getElementById("edit-meta-fetch-cover").checked,
         organize_folder: document.getElementById("edit-meta-organize-folder").checked,
+        cover_data_url: _editMetaCoverDataUrl,
+        cover_url: coverUrlVal,
       }),
     });
     pollJob(job_id, {
@@ -7136,6 +7348,27 @@ document.getElementById("btn-save-edit-meta").addEventListener("click", async ()
       onDone: async (res) => {
         titleEl.textContent = "Metadados salvos no Drive!";
         btn.disabled = false;
+        if (res && res.new_path) {
+          state.editMetaTargetPath = res.new_path;
+          document.getElementById("edit-meta-path").textContent = res.new_path;
+        }
+        if (res && (res.cover_updated || res.album)) {
+          const art = res.artist || document.getElementById("edit-meta-artist").value.trim();
+          const alb = res.album || document.getElementById("edit-meta-album").value.trim();
+          if (art) {
+            bumpCoverVersion(art, alb);
+            if (_editMetaOrigTrack?.album) bumpCoverVersion(art, _editMetaOrigTrack.album);
+          }
+          if (state.player.path && res.old_path && state.player.path.toLowerCase() === res.old_path.toLowerCase()) {
+            state.player.path = res.new_path || state.player.path;
+            state.player.title = res.title || state.player.title;
+            state.player.artist = art || state.player.artist;
+            state.player.album = alb || state.player.album;
+            document.getElementById("mp-title").textContent = state.player.title;
+            updateMiniPlayerSubtitle();
+            updateMiniPlayerCover(state.player.artist, state.player.album);
+          }
+        }
         state.expandedArtists.clear();
         await loadCatalog();
         await loadFavoritesFromServer();

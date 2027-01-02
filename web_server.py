@@ -69,6 +69,7 @@ from core.covers import (
     invalidate_cover_cache,
     load_album_years_cache,
     lookup_track_metadata,
+    search_cover_candidates_online,
 )
 from core.lyrics import LYRICS_CACHE_DIR, get_or_fetch_lyrics
 from core.downloader import (
@@ -1206,6 +1207,9 @@ class TrackEditMetadataRequest(BaseModel):
     auto_fix: bool = False
     fetch_cover: bool = True
     organize_folder: bool = False
+    cover_data_url: str = ""
+    cover_url: str = ""
+    auto_fetch_cover: bool = False
 
 
 class TrackDeleteRequest(BaseModel):
@@ -1809,8 +1813,43 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
             raise HTTPException(status_code=404, detail="Nenhum metadado oficial encontrado no Deezer/iTunes.")
         return found
 
+    @app.get("/api/catalog/track/cover-search")
+    def api_search_track_covers(
+        artist: str = Query(default=""),
+        title: str = Query(default=""),
+        album: str = Query(default=""),
+        limit: int = Query(default=6, ge=1, le=12),
+    ):
+        if not (artist.strip() or title.strip() or album.strip()):
+            raise HTTPException(
+                status_code=400,
+                detail="Informe ao menos artista, titulo ou album nos metadados para buscar capas.",
+            )
+        items = search_cover_candidates_online(
+            artist=artist.strip(),
+            title=title.strip(),
+            album=album.strip(),
+            limit=limit,
+        )
+        return {"items": items, "count": len(items)}
+
     @app.post("/api/catalog/track/edit")
     def api_edit_track_metadata(req: TrackEditMetadataRequest):
+        cover_bytes: bytes | None = None
+        cover_mime = ""
+        raw_data_url = str(req.cover_data_url or "").strip()
+        if raw_data_url:
+            m_data = re.match(r"^data:(image/[a-z0-9.+-]+);base64,(.+)$", raw_data_url, re.IGNORECASE | re.DOTALL)
+            if not m_data:
+                raise HTTPException(status_code=400, detail="Imagem enviada invalida (formato data URL esperado).")
+            cover_mime = m_data.group(1).lower()
+            try:
+                cover_bytes = base64.b64decode(m_data.group(2), validate=True)
+            except Exception:
+                raise HTTPException(status_code=400, detail="Base64 da imagem enviada esta corrompido.")
+            if len(cover_bytes) > 5 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail="A imagem da capa excede o limite de 5 MB.")
+
         config = load_config()
         remote = load_remote(config)
 
@@ -1829,14 +1868,22 @@ def create_app(port: int = DEFAULT_PORT) -> FastAPI:
                 auto_fix=req.auto_fix,
                 fetch_cover=req.fetch_cover,
                 organize_folder=req.organize_folder,
+                cover_bytes=cover_bytes,
+                cover_mime=cover_mime,
+                cover_url=req.cover_url,
+                auto_fetch_cover=req.auto_fetch_cover,
                 audio_cache_dir=AUDIO_CACHE_DIR,
                 catalog_cache_path=CATALOG_CACHE_FILE,
+                covers_cache_dir=COVERS_CACHE_DIR,
                 log_cb=log_cb,
             )
             with _STREAM_SIZE_LOCK:
                 _STREAM_SIZE_CACHE.pop(f"{remote}/{res['old_path']}", None)
                 _STREAM_SIZE_CACHE.pop(f"{remote}/{res['new_path']}", None)
-            if res.get("artist") and res.get("album"):
+            with _STREAM_DURATION_LOCK:
+                _STREAM_DURATION_CACHE.pop(res["old_path"].casefold(), None)
+                _STREAM_DURATION_CACHE.pop(res["new_path"].casefold(), None)
+            if not res.get("cover_updated") and res.get("artist") and res.get("album"):
                 invalidate_cover_cache(res["artist"], res["album"], cache_dir=COVERS_CACHE_DIR)
             _update_favorites_on_track_change(
                 res["old_path"],

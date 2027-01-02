@@ -1283,9 +1283,30 @@
         <button class="btn-icon" id="btn-close-edit-meta-modal">&times;</button>
       </div>
       <div class="modal-body">
-        <div class="row-between wrap-gap" style="margin-bottom: 14px;">
+        <div class="row-between wrap-gap" style="margin-bottom: 12px;">
           <span class="muted" style="font-size: 12.5px;">Ajuste manualmente ou preencha tags oficiais via Deezer / iTunes.</span>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-meta-autofill">✨ Corrigir via Deezer / iTunes</button>
+        </div>
+
+        <div class="edit-album-cover-row" style="margin-bottom: 12px;">
+          <div class="edit-album-cover-preview" id="edit-meta-cover-preview">
+            <img id="edit-meta-cover-img" alt="Prévia da capa da faixa" />
+            <span class="edit-album-cover-placeholder" id="edit-meta-cover-placeholder">♪</span>
+          </div>
+          <div class="edit-album-cover-controls">
+            <div class="row-between wrap-gap" style="margin-bottom: 6px;">
+              <label class="field-label" style="margin: 0;">Capa da faixa</label>
+              <span class="badge" id="edit-meta-cover-status">Capa atual</span>
+            </div>
+            <div class="inline-form" style="margin-bottom: 8px; flex-wrap: wrap;">
+              <input type="file" id="edit-meta-cover-file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-meta-pick-file">Escolher do PC...</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-meta-search-cover" title="Busca capas no Deezer e iTunes usando Artista, Título e Álbum acima">🔍 Buscar capa na internet</button>
+              <button type="button" class="btn btn-ghost btn-sm hidden" id="btn-edit-meta-clear-file">Restaurar</button>
+            </div>
+            <input type="text" id="edit-meta-cover-url" placeholder="Ou cole uma URL direta de imagem (JPG / PNG)..." />
+            <div class="cover-candidates-strip hidden" id="edit-meta-cover-results" aria-label="Capas encontradas na internet"></div>
+          </div>
         </div>
 
         <div class="grid-2">
